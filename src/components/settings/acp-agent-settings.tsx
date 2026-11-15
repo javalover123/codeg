@@ -234,6 +234,7 @@ import {
   CommandCodeConfigPanel,
 } from "./command-code-config-panel"
 import { CodeBuddyConfigPanel } from "./codebuddy-config-panel"
+import { CodeArtsConfigPanel } from "./codearts-config-panel"
 import { CursorConfigPanel } from "./cursor-config-panel"
 import {
   DEEPSEEK_LEGACY_BASE_URL,
@@ -12385,6 +12386,19 @@ base_url = "https://api.openai.com/v1"`}
                   </AgentPanelGroup>
                 ) : selectedAgent.agent_type === "code_buddy" ? (
                   <CodeBuddyConfigPanel
+                    agent={selectedAgent}
+                    saving={Boolean(savingEnv[selectedAgent.agent_type])}
+                    onSave={(env, enabled) =>
+                      persistEnv(
+                        selectedAgent.agent_type,
+                        enabled,
+                        envMapToText(env),
+                        savedBindingOf(selectedAgent)
+                      )
+                    }
+                  />
+                ) : selectedAgent.agent_type === "code_arts" ? (
+                  <CodeArtsConfigPanel
                     agent={selectedAgent}
                     saving={Boolean(savingEnv[selectedAgent.agent_type])}
                     onSave={(env, enabled) =>

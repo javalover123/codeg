@@ -679,8 +679,7 @@ export function OpenCodeCustomProviderDialog({
             <ModelIdLinesTextarea
               value={customModels}
               onChange={setCustomModels}
-              placeholder={"gpt-6.3-astra
-claude-sonnet-5-5"}
+              placeholder={"gpt-6.3-astra\nclaude-sonnet-5-5"}
               className="min-h-20 font-mono text-xs"
               aria-label={t("openCode.connect.modelsList")}
             />

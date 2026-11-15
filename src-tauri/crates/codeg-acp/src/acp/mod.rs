@@ -20,6 +20,8 @@ pub mod codex_endpoint_catalog;
 pub use codeg_history::acp::codex_goal;
 pub use codeg_core::acp::codex_model_catalog;
 pub mod codex_runtime;
+pub mod codearts_bridge;
+pub mod codearts_models;
 pub mod command_code;
 pub mod computer_tools;
 pub mod connection;
