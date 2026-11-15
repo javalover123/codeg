@@ -55,6 +55,7 @@ pub use codeg_protocol::intern;
 mod invoke_handler;
 pub use codeg_core::keyring_store;
 pub use codeg_core::logging;
+pub mod model_catalog;
 pub use codeg_core::models;
 pub use codeg_core::network;
 pub use codeg_core::office_watch;
@@ -1115,6 +1116,26 @@ mod tauri_app {
                     tauri::async_runtime::spawn(crate::acp::codex_catalog_refresh::run(scheduler));
                 }
 
+                // Keeps the model catalog cache current (the litellm table the
+                // custom-model forms autofill from). One per process; mirrored in
+                // `bin/codeg_server.rs`.
+                {
+                    let catalog_db = app.state::<db::AppDatabase>().conn.clone();
+                    let catalog_dir = app
+                        .path()
+                        .app_data_dir()
+                        .map(|p| paths::resolve_effective_data_dir(&p))
+                        .unwrap_or_else(|_| std::path::PathBuf::from("."));
+                    let catalog_emitter = std::sync::Arc::new(
+                        web::event_bridge::EventEmitter::from_app(app.handle()),
+                    );
+                    tauri::async_runtime::spawn(crate::model_catalog::scheduler::run_loop(
+                        catalog_db,
+                        catalog_dir,
+                        catalog_emitter,
+                    ));
+                }
+
                 // The Harness update check: asks SpaceRing daily what became of
                 // the items installed from Harness, keeps the answer in the
                 // cache and announces changes; it only tells, except that it
@@ -1137,7 +1158,6 @@ mod tauri_app {
                 // Relay access: connects to the relays when it is switched on.
                 // After the SRN account above, whose changes it follows.
                 crate::relay::start_desktop(app.handle());
-
                 // Label worktree folders registered before aliases were seeded at
                 // creation with the branch they have checked out, so the sidebar
                 // names them by branch rather than by their (long, derived)
@@ -1938,8 +1958,7 @@ mod tauri_app {
                     }
                 }
             })
-            .invoke_handler(crate::invoke_handler::handler())
-            .build(context)
+            .invoke_handler(crate::invoke_handler::handler())            .build(context)
             .expect("error while building tauri application")
             .run(|app, event| match event {
                 // Some quits only ever reach `Exit`; see `shut_down`.

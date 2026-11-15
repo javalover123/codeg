@@ -97,6 +97,7 @@ pub mod mcp_service;
 pub use codeg_acp::commands::model_provider;
 pub use codeg_harness::commands::office_tools;
 pub use codeg_core::commands::officecli;
+pub mod model_catalog;
 /// OpenCode 2's provider credentials, through OpenCode's own API (both
 /// runtimes).
 pub use codeg_acp::commands::opencode_credentials;

@@ -967,7 +967,7 @@ mod group_22 {
     }
 }
 
-/// `crate::commands::backup`, `crate::commands::chat_channel`, `crate::commands::model_provider`
+/// `crate::commands::backup`, `crate::commands::chat_channel`, `crate::commands::model_provider`, `crate::commands::model_catalog`
 mod group_23 {
     command_group! {
         crate::commands::backup::backup_create,
@@ -1009,6 +1009,10 @@ mod group_23 {
         crate::commands::model_provider::update_model_provider,
         crate::commands::model_provider::delete_model_provider,
         crate::commands::model_provider::list_provider_models,
+        crate::commands::model_catalog::get_model_catalog,
+        crate::commands::model_catalog::refresh_model_catalog,
+        crate::commands::model_catalog::get_model_catalog_settings,
+        crate::commands::model_catalog::update_model_catalog_settings,
     }
 }
 
