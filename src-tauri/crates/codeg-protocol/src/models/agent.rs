@@ -61,6 +61,9 @@ pub enum AgentType {
     Trae,
     CommandCode,
     MiniMaxCode,
+    /// Huawei Cloud CodeArts (Ma Dao) CLI. The vendor CLI has no ACP server, so
+    /// codeg launches its own in-process bridge (see `acp::codearts_bridge`).
+    CodeArts,
     /// A user-registered ACP agent, identified by its ACP-registry id
     /// (interned). Ordered last so built-ins keep their relative order.
     Custom(&'static str),
@@ -90,6 +93,7 @@ pub const BUILTIN_AGENT_TYPES: &[AgentType] = &[
     AgentType::Trae,
     AgentType::CommandCode,
     AgentType::MiniMaxCode,
+    AgentType::CodeArts,
 ];
 
 impl AgentType {
@@ -107,6 +111,7 @@ impl AgentType {
                 | AgentType::Trae
                 | AgentType::CommandCode
                 | AgentType::MiniMaxCode
+                | AgentType::CodeArts
         )
     }
 
@@ -197,6 +202,7 @@ impl AgentType {
             AgentType::Trae => Cow::Borrowed("trae"),
             AgentType::CommandCode => Cow::Borrowed("command_code"),
             AgentType::MiniMaxCode => Cow::Borrowed("minimax_code"),
+            AgentType::CodeArts => Cow::Borrowed("code_arts"),
             AgentType::Custom(id) => Cow::Owned(format!("{CUSTOM_AGENT_WIRE_PREFIX}{id}")),
         }
     }
@@ -225,6 +231,7 @@ impl AgentType {
             "trae" => Some(AgentType::Trae),
             "command_code" => Some(AgentType::CommandCode),
             "minimax_code" => Some(AgentType::MiniMaxCode),
+            "code_arts" => Some(AgentType::CodeArts),
             other => other
                 .strip_prefix(CUSTOM_AGENT_WIRE_PREFIX)
                 .and_then(AgentType::custom),
@@ -282,6 +289,7 @@ pub fn is_valid_custom_agent_id(id: &str) -> bool {
                 | "qoder"
                 | "antigravity"
                 | "kiro"
+                | "code_arts"
         )
 }
 
@@ -443,6 +451,7 @@ impl fmt::Display for AgentType {
             AgentType::Trae => write!(f, "TRAE CLI"),
             AgentType::CommandCode => write!(f, "Command Code"),
             AgentType::MiniMaxCode => write!(f, "MiniMax Code"),
+            AgentType::CodeArts => write!(f, "Huawei CodeArts"),
             // Prefer the registered display name; fall back to the raw id when
             // the registry has not been hydrated (or the agent was deleted
             // while conversations still reference it), and in a program that
@@ -495,6 +504,7 @@ mod tests {
             (AgentType::Trae, "trae"),
             (AgentType::CommandCode, "command_code"),
             (AgentType::MiniMaxCode, "minimax_code"),
+            (AgentType::CodeArts, "code_arts"),
         ];
         for (agent, wire) in expected {
             assert_eq!(agent.as_wire(), wire);

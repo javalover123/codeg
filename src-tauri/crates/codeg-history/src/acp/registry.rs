@@ -38,6 +38,8 @@ pub fn registry_id_for(agent_type: AgentType) -> &'static str {
         AgentType::CommandCode => "codeg-command-code",
         // Preserve pre-existing hand-registered mcode / minimax-code agents.
         AgentType::MiniMaxCode => "codeg-minimax-code",
+        // Not in the ACP registry; prefixed like TRAE/CommandCode/MiniMax.
+        AgentType::CodeArts => "codeg-codearts-bridge",
         // A custom agent's registry id IS its identity.
         AgentType::Custom(id) => id,
     }
