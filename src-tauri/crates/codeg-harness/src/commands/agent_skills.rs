@@ -23,20 +23,14 @@ use crate::app_error::AppCommandError;
 use crate::commands::acp::{
     build_skill_item, is_read_only_skill_path, list_skills_from_dir,
     locate_existing_skill_across_dirs, project_skill_dirs, read_skill_description,
-    remove_skill_entry, scoped_skill_dirs, skill_content_path, skill_storage_spec,
-    validate_skill_id, SkillStorageKind,
+    remove_skill_entry, scoped_skill_dirs, skill_content_path, skill_scope_rank,
+    skill_storage_spec, validate_skill_id, SkillStorageKind,
 };
 use crate::db::service::agent_setting_service;
 use crate::db::AppDatabase;
 use crate::models::agent::AgentType;
 use crate::web::event_bridge::EventEmitter;
 
-fn scope_rank(scope: AgentSkillScope) -> u8 {
-    match scope {
-        AgentSkillScope::Global => 0,
-        AgentSkillScope::Project => 1,
-    }
-}
 
 /// Every skill an agent sees in a scope, for the Skills page — each with where
 /// its link points and whose it is (`AgentSkillItem.owner`). Takes no lock.
@@ -143,8 +137,8 @@ pub async fn acp_list_agent_skills_with(
         }
     }
     skills.sort_by(|a, b| {
-        scope_rank(a.scope)
-            .cmp(&scope_rank(b.scope))
+        skill_scope_rank(agent_type, a.scope)
+            .cmp(&skill_scope_rank(agent_type, b.scope))
             .then_with(|| a.name.cmp(&b.name))
     });
     crate::skills::world::annotate_items(&crate::skills::store_dir(), &mut skills);
