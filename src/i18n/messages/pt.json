@@ -1853,6 +1853,9 @@
       "configDescription": "O Pi autentica com a chave de API do seu provedor de modelos, salva em ~/.pi/agent/auth.json.",
       "providerLabel": "Provedor",
       "modelLabel": "Modelo",
+      "contextWindowLabel": "Context window (tokens)",
+      "maxTokensLabel": "Max output (tokens)",
+      "capacityHint": "Filled from the provider or model catalogue when you pick a model; edit to override.",
       "thinkingLabel": "Raciocínio",
       "thinking": {
         "off": "Desligado",

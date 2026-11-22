@@ -1853,6 +1853,9 @@
       "configDescription": "Pi はモデルプロバイダーの API キーで認証します（~/.pi/agent/auth.json に保存）。",
       "providerLabel": "プロバイダー",
       "modelLabel": "モデル",
+      "contextWindowLabel": "Context window (tokens)",
+      "maxTokensLabel": "Max output (tokens)",
+      "capacityHint": "Filled from the provider or model catalogue when you pick a model; edit to override.",
       "thinkingLabel": "思考",
       "thinking": {
         "off": "オフ",
