@@ -514,6 +514,9 @@ pub struct SessionState {
     ///
     /// Backend-internal — not serialized, not carried on `to_snapshot()`.
     pub pi_enabled_model_patterns: Option<Vec<String>>,
+    /// Pi model `provider/id` → context window (from pi's own model catalog).
+    /// Appended to the session model-selector labels. Backend-internal; not serialized.
+    pub pi_model_context_windows: BTreeMap<String, u64>,
     pub prompt_capabilities: Option<PromptCapabilitiesInfo>,
     pub fork_supported: bool,
     /// Whether the agent offers `_session/rewind` (`AcpEvent::RewindSupported`).
@@ -1115,6 +1118,7 @@ impl SessionState {
             antigravity_auth_method: None,
             usage_limits_binding: None,
             pi_enabled_model_patterns: None,
+            pi_model_context_windows: BTreeMap::new(),
             prompt_capabilities: None,
             fork_supported: false,
             rewind_supported: false,
