@@ -18,6 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -247,6 +248,12 @@ impl Bridge {
             return;
         }
         if !is_request {
+            // Notifications carry no reply. `session/cancel` is a notification
+            // in ACP, and dropping it left the bridge's `busy` flag set (the
+            // next prompt was rejected) and the vendor turn running.
+            if method == "session/cancel" {
+                self.shared.handle_cancel(&params).await;
+            }
             return;
         }
 
@@ -295,7 +302,18 @@ impl Bridge {
         let (ak, sk) = resolve_credentials().ok_or_else(missing_credentials_message)?;
         let serve = CodeArtsServe::start(cwd, &ak, &sk).await?;
         let handle = Arc::new(Mutex::new(serve));
-        handle.lock().await.events(self.event_tx.clone());
+        let events_ready = {
+            let serve_guard = handle.lock().await;
+            serve_guard.events(self.event_tx.clone())
+        };
+        // Make sure the SSE subscription is open before exposing the server:
+        // a prompt posted before the stream connects would miss its own deltas
+        // and idle event and hang until cancelled.
+        match tokio::time::timeout(Duration::from_secs(15), events_ready).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => tracing::warn!("[CodeArts] event stream closed before opening"),
+            Err(_) => tracing::warn!("[CodeArts] event stream did not open within 15s"),
+        }
         *self.shared.serve.lock().await = Some(Arc::clone(&handle));
         Ok(handle)
     }
@@ -675,6 +693,7 @@ impl Bridge {
             return;
         }
 
+        let model_context = model.context;
         let shared = self.shared.clone();
         let reply_id = id;
         let reply_sid = sid.clone();
@@ -703,7 +722,7 @@ impl Bridge {
                     == Some("assistant")
             });
             if let Some(info) = last_assistant.and_then(|m| m.get("info")) {
-                if let Some(usage) = usage_update(&codearts_id, info) {
+                if let Some(usage) = usage_update(info, model_context) {
                     shared.send_update(&reply_sid, usage);
                 }
             }
@@ -843,6 +862,11 @@ impl Shared {
         };
         let session = self.sessions.lock().await.get(sid).cloned();
         if let Some(session) = session {
+            // Mark cancelled before asking the server to abort so an error on
+            // the abort call still ends the turn as cancelled.
+            if let Some(state) = self.sessions.lock().await.get_mut(sid) {
+                state.cancelled = true;
+            }
             if let Some(serve) = self.serve.lock().await.clone() {
                 let _ = serve
                     .lock()
@@ -854,13 +878,15 @@ impl Shared {
                     )
                     .await;
             }
-            let mut sessions = self.sessions.lock().await;
-            if let Some(state) = sessions.get_mut(sid) {
-                state.cancelled = true;
-                if let Some(signal) = state.idle.take() {
-                    if let Some(waiter) = signal.lock().await.take() {
-                        let _ = waiter.send(());
-                    }
+            let signal = self
+                .sessions
+                .lock()
+                .await
+                .get_mut(sid)
+                .and_then(|state| state.idle.take());
+            if let Some(signal) = signal {
+                if let Some(waiter) = signal.lock().await.take() {
+                    let _ = waiter.send(());
                 }
             }
         }
@@ -954,9 +980,12 @@ impl Shared {
                 let Some(session_id) = properties.get("sessionID").and_then(Value::as_str) else {
                     return;
                 };
-                let Some(owner) = self.owner(session_id, &directory).await else {
+                // Only a session codeg opened streams text straight through;
+                // a subagent's deltas are not part of the root transcript
+                // (matches the reference bridge).
+                if !self.sessions.lock().await.contains_key(session_id) {
                     return;
-                };
+                }
                 let part_id = properties.get("partID").and_then(Value::as_str).unwrap_or("");
                 let meta = self.parts.lock().await.get(part_id).cloned();
                 let message_id = properties.get("messageID").and_then(Value::as_str);
@@ -977,13 +1006,14 @@ impl Shared {
                 } else {
                     "agent_message_chunk"
                 };
-                self.update(
-                    &owner,
-                    json!({
-                        "sessionUpdate": session_update,
-                        "content": { "type": "text", "text": delta }
-                    }),
-                );
+                let mut update = json!({
+                    "sessionUpdate": session_update,
+                    "content": { "type": "text", "text": delta }
+                });
+                if let Some(mid) = message_id {
+                    update["messageId"] = json!(mid);
+                }
+                self.update(session_id, update);
             }
             "session.idle" | "session.status" => {
                 let idle = event_type == "session.idle"
@@ -1048,7 +1078,14 @@ impl Shared {
                 let Some(owner) = self.owner(session_id, &directory).await else {
                     return;
                 };
-                self.ask_permission(&owner, &properties).await;
+                // Do not block the event stream on the user's answer: deltas,
+                // tool updates and the idle signal still have to flow while
+                // the permission card is open.
+                let shared = self.clone();
+                let request = properties.clone();
+                tokio::spawn(async move {
+                    shared.ask_permission(&owner, &request).await;
+                });
             }
             "question.asked" => {
                 // codeg's ACP driver has no question tool here; reject so the
@@ -1098,7 +1135,10 @@ impl Shared {
         (!root.is_empty()).then_some(root)
     }
 
-    /// Emit (or update) an ACP tool call from a CodeArts tool part.
+    /// Emit (or update) an ACP tool call from a CodeArts tool part. Mirrors
+    /// the reference bridge: announce once as `tool_call` (pending), then send
+    /// every progress/result as `tool_call_update`, removing the id after a
+    /// live completion/error so a later event can announce it again.
     async fn tool_update(&self, session_id: &str, part: &Value, live: bool) {
         let Some(state) = part.get("state") else { return };
         let status = state.get("status").and_then(Value::as_str).unwrap_or("");
@@ -1119,47 +1159,109 @@ impl Shared {
             .to_string();
         let kind = tool_kind(&name);
         let raw_input = state.get("input").cloned().unwrap_or(json!({}));
+        let title = state
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&name)
+            .to_string();
 
         let fresh = self.announced.lock().await.insert(call_id.clone());
-        if !fresh {
-            return;
+        if fresh {
+            self.update(
+                session_id,
+                json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": call_id,
+                    "kind": kind,
+                    "title": title,
+                    "status": "pending",
+                    "rawInput": {}
+                }),
+            );
         }
-        let acp_status = match status {
-            "running" => "in_progress",
-            "completed" => "completed",
-            "error" => "failed",
-            _ => "pending",
-        };
-        let mut update = json!({
-            "sessionUpdate": if acp_status == "pending" { "tool_call" } else { "tool_call_update" },
-            "toolCallId": call_id,
-            "kind": kind,
-            "title": state.get("title").and_then(Value::as_str).unwrap_or(&name),
-            "status": acp_status,
-            "rawInput": raw_input
-        });
-        if status == "completed" || status == "error" {
-            let output = state
-                .get("output")
-                .and_then(|o| o.as_str())
-                .unwrap_or("")
-                .to_string();
-            update["content"] = json!([{
-                "type": "content",
-                "content": { "type": "text", "text": output }
-            }]);
-            // `todowrite` is CodeArts' plan tool. Mirror its list as an ACP
-            // plan so the composer shows progress, not an opaque tool result.
-            if name.eq_ignore_ascii_case("todowrite") {
-                if let Some(plan) = plan_from_todowrite(&output) {
-                    self.update(session_id, plan);
+
+        match status {
+            "running" => {
+                let mut update = json!({
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": call_id,
+                    "kind": kind,
+                    "title": title,
+                    "status": "in_progress",
+                    "rawInput": raw_input.clone()
+                });
+                let output = if name.eq_ignore_ascii_case("bash") {
+                    state
+                        .get("metadata")
+                        .and_then(|m| m.get("output"))
+                        .and_then(Value::as_str)
+                } else {
+                    None
+                };
+                if let Some(output) = output {
+                    update["content"] = json!([{
+                        "type": "content",
+                        "content": { "type": "text", "text": output }
+                    }]);
                 }
+                self.update(session_id, update);
             }
-            if live {
-                self.announced.lock().await.remove(&call_id);
+            "completed" | "error" => {
+                let failed = status == "error";
+                let output = state
+                    .get("output")
+                    .and_then(|o| o.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let content_text = if failed {
+                    state
+                        .get("error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string()
+                } else {
+                    output.clone()
+                };
+                let raw_output = if failed {
+                    json!({ "error": content_text })
+                } else {
+                    let exit_code = state
+                        .get("metadata")
+                        .and_then(|m| m.get("exit"))
+                        .and_then(Value::as_i64);
+                    match exit_code {
+                        Some(code) => json!({ "exitCode": code }),
+                        None => json!(output),
+                    }
+                };
+                let update = json!({
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": call_id,
+                    "kind": kind,
+                    "title": title,
+                    "status": if failed { "failed" } else { "completed" },
+                    "rawInput": raw_input,
+                    "content": [{
+                        "type": "content",
+                        "content": { "type": "text", "text": content_text }
+                    }],
+                    "rawOutput": raw_output
+                });
+                // `todowrite` is CodeArts' plan tool. Mirror its list as an ACP
+                // plan so the composer shows progress, not an opaque tool result.
+                if !failed && name.eq_ignore_ascii_case("todowrite") {
+                    if let Some(plan) = plan_from_todowrite(&output) {
+                        self.update(session_id, plan);
+                    }
+                }
+                if live {
+                    self.announced.lock().await.remove(&call_id);
+                }
+                self.update(session_id, update);
             }
+            _ => {}
         }
-        self.update(session_id, update);
     }
 
     /// Ask codeg to approve a CodeArts permission request, then relay the answer.
@@ -1309,14 +1411,25 @@ fn plan_from_todowrite(output: &str) -> Option<Value> {
     Some(json!({ "sessionUpdate": "plan", "entries": entries }))
 }
 
-fn usage_update(_session_id: &str, info: &Value) -> Option<Value> {
+/// ACP's `usage_update` wants context *used* out of the model's *window size*.
+/// The window (e.g. 1M for DeepSeek-V4.1-Flash-1017) comes from the model
+/// catalog's `limit.context`, not from the turn's token counts; `used` counts
+/// the input plus cached input tokens the model read (same as the reference
+/// bridge). A model with no known window yields no update rather than a bogus
+/// size.
+fn usage_update(info: &Value, context: Option<u64>) -> Option<Value> {
     let tokens = info.get("tokens")?;
     let input = tokens.get("input")?.as_u64()?;
-    let _output = tokens.get("output")?.as_u64()?;
+    let cache_read = tokens
+        .get("cache")
+        .and_then(|c| c.get("read"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let size = context?;
     Some(json!({
         "sessionUpdate": "usage_update",
-        "used": input,
-        "size": tokens.get("cache").and_then(|c| c.get("read")).and_then(Value::as_u64).unwrap_or(0) + input,
+        "used": input + cache_read,
+        "size": size,
         "cost": {
             "amount": info.get("cost").and_then(Value::as_f64).unwrap_or(0.0),
             "currency": "USD"
@@ -1338,7 +1451,7 @@ fn friendly_error(raw: &str) -> String {
 /// platform, then a clear prompt. The page values arrive as ordinary process
 /// env vars because codeg merges the agent's env into the child (see
 /// `connection::merge_agent_env`), so the first lookup already covers them.
-fn resolve_credentials() -> Option<(String, String)> {
+pub(crate) fn resolve_credentials() -> Option<(String, String)> {
     let ak = std::env::var(AK_ENV)
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -1470,9 +1583,11 @@ mod tests {
             "tokens": { "input": 100, "output": 20, "cache": { "read": 30 } },
             "cost": 0.5
         });
-        let update = usage_update("ses_1", &info).unwrap();
+        let update = usage_update(&info, Some(1_048_576)).unwrap();
         assert_eq!(update["sessionUpdate"], "usage_update");
-        assert_eq!(update["used"], 100);
+        assert_eq!(update["used"], 130);
+        assert_eq!(update["size"], 1_048_576);
         assert_eq!(update["cost"]["amount"], 0.5);
+        assert!(usage_update(&info, None).is_none());
     }
 }

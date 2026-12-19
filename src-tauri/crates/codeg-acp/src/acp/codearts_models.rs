@@ -251,6 +251,7 @@ pub fn codearts_command(args: &[&str]) -> tokio::process::Command {
         tokio::process::Command::new(&cli)
     };
     cmd.args(args);
+    apply_cli_credentials(&mut cmd);
     cmd.as_std_mut().creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd
 }
@@ -260,7 +261,20 @@ pub fn codearts_command(args: &[&str]) -> tokio::process::Command {
     let cli = std::env::var(CODEARTS_CLI_ENV).unwrap_or_else(|_| "codearts".to_string());
     let mut cmd = tokio::process::Command::new(&cli);
     cmd.args(args);
+    apply_cli_credentials(&mut cmd);
     cmd
+}
+
+/// A GUI-launched codeg often has no CODEARTS_CLI_AK/SK in its own
+/// environment (they may live only in the user's registry/shell profile), so
+/// the standalone `codearts models` / `codearts agent list` probes would fail
+/// and leave the bridge on its bundled fallback. `serve` already receives the
+/// resolved pair explicitly; do the same for every vendor CLI call.
+fn apply_cli_credentials(cmd: &mut tokio::process::Command) {
+    if let Some((ak, sk)) = crate::acp::codearts_bridge::resolve_credentials() {
+        cmd.env("CODEARTS_CLI_AK", ak);
+        cmd.env("CODEARTS_CLI_SK", sk);
+    }
 }
 
 /// Per-bridge-process model cache. A fetch that times out, fails or returns
