@@ -15,13 +15,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde_json::Value;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::acp::codearts_models::CODEARTS_CLI_ENV;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const READY_INTERVAL: Duration = Duration::from_millis(400);
 const API_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the event stream waits before reconnecting after a drop/refusal.
+const STREAM_RETRY: Duration = Duration::from_millis(500);
 
 /// Where the installed vendor executable lives (the `.cmd` launcher's sibling).
 fn find_codearts_exe() -> Option<PathBuf> {
@@ -157,8 +159,14 @@ impl CodeArtsServe {
         }
         cmd.env("CODEARTS_CLI_AK", ak)
             .env("CODEARTS_CLI_SK", sk)
+            // The CLI reads the CODEARTS_SERVER_* pair first (OPENCODE_MODE=tui
+            // in the launcher); the OPENCODE_* pair stays as the older-name
+            // fallback for launchers that predate it.
+            .env("CODEARTS_SERVER_USERNAME", &username)
+            .env("CODEARTS_SERVER_PASSWORD", &password)
             .env("OPENCODE_SERVER_USERNAME", &username)
-            .env("OPENCODE_SERVER_PASSWORD", &password);
+            .env("OPENCODE_SERVER_PASSWORD", &password)
+            .env_remove("ELECTRON_RUN_AS_NODE");
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -246,54 +254,87 @@ impl CodeArtsServe {
     }
 
     /// Subscribe to `/global/event` and forward each SSE `data:` frame as JSON.
-    /// The task ends when the server or the bridge goes away.
-    pub fn events(&self, out: mpsc::UnboundedSender<Value>) {
-        let client = self.client.clone();
+    ///
+    /// The stream is long-lived: the client must NOT carry the REST request
+    /// timeout (that killed the socket 30 s after subscribing, so a turn sent
+    /// later hung forever with no deltas and no idle signal). It reconnects on
+    /// every drop/refusal until the bridge drops its receiver. The returned
+    /// receiver fires once the first connection is open, so a caller can wait
+    /// for it before accepting a turn whose first events would otherwise be
+    /// missed.
+    pub fn events(&self, out: mpsc::UnboundedSender<Value>) -> oneshot::Receiver<()> {
+        let (ready_tx, ready_rx) = oneshot::channel();
         let url = self.url("/global/event");
         let username = self.username.clone();
         let password = self.password.clone();
+        let client = match Client::builder().build() {
+            Ok(client) => client,
+            Err(err) => {
+                tracing::warn!("[CodeArts] event stream client: {err}");
+                return ready_rx;
+            }
+        };
         tokio::spawn(async move {
-            let response = match client
-                .get(&url)
-                .basic_auth(&username, Some(&password))
-                .send()
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    tracing::warn!("[CodeArts] event stream failed: {err}");
-                    return;
-                }
-            };
-            let mut stream = response.bytes_stream();
-            let mut buffer = String::new();
-            while let Some(chunk) = stream.next().await {
-                let Ok(chunk) = chunk else { break };
-                buffer.push_str(&String::from_utf8_lossy(&chunk));
-                while let Some(index) = buffer.find("\n\n") {
-                    let frame: String = buffer.drain(..index + 2).collect();
-                    for line in frame.lines() {
-                        let Some(data) = line.strip_prefix("data:") else { continue };
-                        let data = data.trim();
-                        if data.is_empty() {
-                            continue;
+            let mut ready_tx = Some(ready_tx);
+            while !out.is_closed() {
+                match client
+                    .get(&url)
+                    .basic_auth(&username, Some(&password))
+                    .send()
+                    .await
+                {
+                    Ok(response) if response.status().is_success() => {
+                        if let Some(tx) = ready_tx.take() {
+                            let _ = tx.send(());
                         }
-                        match serde_json::from_str::<Value>(data) {
-                            Ok(value) => {
-                                if out.send(value).is_err() {
-                                    return;
+                        let mut stream = response.bytes_stream();
+                        let mut buffer = String::new();
+                        while let Some(chunk) = stream.next().await {
+                            let Ok(chunk) = chunk else { break };
+                            buffer.push_str(&String::from_utf8_lossy(&chunk));
+                            while let Some(index) = buffer.find("\n\n") {
+                                let frame: String = buffer.drain(..index + 2).collect();
+                                for line in frame.lines() {
+                                    let Some(data) = line.strip_prefix("data:") else { continue };
+                                    let data = data.trim();
+                                    if data.is_empty() {
+                                        continue;
+                                    }
+                                    match serde_json::from_str::<Value>(data) {
+                                        Ok(value) => {
+                                            if out.send(value).is_err() {
+                                                return;
+                                            }
+                                        }
+                                        Err(err) => {
+                                            tracing::warn!("[CodeArts] bad SSE frame: {err}")
+                                        }
+                                    }
                                 }
                             }
-                            Err(err) => tracing::warn!("[CodeArts] bad SSE frame: {err}"),
+                            // A runaway buffer with no frame separator is not an event stream.
+                            if buffer.len() > 1024 * 1024 {
+                                buffer.clear();
+                            }
                         }
                     }
+                    Ok(response) => {
+                        tracing::warn!(
+                            "[CodeArts] event stream answered HTTP {}",
+                            response.status()
+                        );
+                    }
+                    Err(err) => {
+                        tracing::warn!("[CodeArts] event stream failed: {err}");
+                    }
                 }
-                // A runaway buffer with no frame separator is not an event stream.
-                if buffer.len() > 1024 * 1024 {
-                    buffer.clear();
+                if out.is_closed() {
+                    return;
                 }
+                tokio::time::sleep(STREAM_RETRY).await;
             }
         });
+        ready_rx
     }
 
     pub async fn shutdown(&mut self) {
