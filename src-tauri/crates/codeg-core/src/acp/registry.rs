@@ -657,6 +657,11 @@ pub fn steering_prompt_required_min_version(agent_type: AgentType) -> Option<&'s
         // finished. codeg does not ask pi its version on connect (see
         // `pi_launch_preflight`), so on such a pi this stays a warning.
         AgentType::Pi => Some("0.0.36"),
+        // `codeg --codearts-bridge` implements `_session/steering` as a
+        // follow-up prompt_async on the running `codearts serve` session and
+        // honours the `promptRequired` idle contract (answering
+        // `promptRequired` rather than starting a detached turn when idle).
+        AgentType::CodeArts => Some("0.56.0"),
         _ => None,
     }
 }
@@ -13691,6 +13696,10 @@ mod tests {
         assert_eq!(
             steering_prompt_required_min_version(AgentType::Pi),
             Some("0.0.36")
+        );
+        assert_eq!(
+            steering_prompt_required_min_version(AgentType::CodeArts),
+            Some("0.56.0")
         );
         for agent in [
             AgentType::Gemini,
