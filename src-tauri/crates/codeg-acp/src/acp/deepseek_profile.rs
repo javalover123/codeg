@@ -83,7 +83,7 @@ fn ensure_acp_profile(dir: &Path) -> Result<(), String> {
                 serde_json::to_string_pretty(&manifest)
                     .map_err(|err| format!("could not serialize the DeepSeek profile: {err}"))?
             );
-            return fs::write(&manifest_path(dir), body)
+            return fs::write(manifest_path(dir), body)
                 .map_err(|err| format!("could not write the DeepSeek profile: {err}"));
         }
         Err(err) => {
