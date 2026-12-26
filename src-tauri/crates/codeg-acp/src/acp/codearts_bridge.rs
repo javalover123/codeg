@@ -112,6 +112,8 @@ struct Shared {
     permission_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     /// Tool call ids already announced to codeg (avoids duplicate tool_call frames).
     announced: Arc<Mutex<HashSet<String>>>,
+    /// Built-in commands from `GET /command`, discovered once per bridge.
+    commands: Arc<Mutex<Vec<CodeArtsCommand>>>,
     /// One serve per bridge process, started lazily on the first `session/new`.
     serve: Arc<Mutex<Option<Arc<Mutex<CodeArtsServe>>>>>,
     out: mpsc::UnboundedSender<String>,
@@ -263,6 +265,99 @@ fn question_answers(result: &Value, count: usize) -> Option<Vec<Vec<String>>> {
     Some(answers)
 }
 
+/// A built-in slash command reported by CodeArts' `GET /command` endpoint.
+///
+/// Its OpenCode 1 server exposes commands as a REST catalog rather than ACP
+/// `available_commands_update`; a command with a `template` expands into the
+/// prompt the TUI sends (mirroring the reference bridge's discovery).
+#[derive(Debug, Clone)]
+struct CodeArtsCommand {
+    name: String,
+    description: String,
+    template: Option<String>,
+}
+
+fn parse_commands(value: &Value) -> Vec<CodeArtsCommand> {
+    value
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|entry| {
+                    let name = entry.get("name")?.as_str()?.trim();
+                    if name.is_empty() {
+                        return None;
+                    }
+                    Some(CodeArtsCommand {
+                        name: name.to_string(),
+                        description: entry
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string(),
+                        template: entry
+                            .get("template")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .filter(|t| !t.trim().is_empty()),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn available_commands_frame(commands: &[CodeArtsCommand]) -> Value {
+    json!({
+        "sessionUpdate": "available_commands_update",
+        "availableCommands": commands
+            .iter()
+            .map(|cmd| json!({ "name": cmd.name, "description": cmd.description }))
+            .collect::<Vec<_>>()
+    })
+}
+
+/// Replace a `/command [args]` text part with the command's template, so the
+/// server sees the expanded prompt the CodeArts TUI would have sent.
+fn expand_command_parts(parts: &mut [Value], commands: &[CodeArtsCommand]) {
+    let Some(text) = parts
+        .iter()
+        .find(|p| p.get("type").and_then(Value::as_str) == Some("text"))
+        .and_then(|p| p.get("text"))
+        .and_then(Value::as_str)
+    else {
+        return;
+    };
+    let text = text.to_string();
+    let trimmed = text.trim();
+    let Some(name) = trimmed.strip_prefix('/') else {
+        return;
+    };
+    let (cmd_name, args) = name.split_once(char::is_whitespace).unwrap_or((name, ""));
+    let Some(command) = commands.iter().find(|c| c.name == cmd_name) else {
+        return;
+    };
+    let Some(template) = command.template.as_deref() else {
+        return;
+    };
+    let args = args.trim();
+    let body = if template.contains("$ARGUMENTS") {
+        template.replace("$ARGUMENTS", args)
+    } else if args.is_empty() {
+        template.to_string()
+    } else {
+        format!("{template}\n\n{args}")
+    };
+    for part in parts.iter_mut() {
+        if part.get("type").and_then(Value::as_str) == Some("text")
+            && part.get("text").and_then(Value::as_str) == Some(text.as_str())
+        {
+            part["text"] = json!(body);
+            break;
+        }
+    }
+}
+
 impl Bridge {
     fn new() -> Self {
         let (out, _rx) = mpsc::unbounded_channel();
@@ -277,6 +372,7 @@ impl Bridge {
                 pending_questions: Arc::new(Mutex::new(HashMap::new())),
                 permission_locks: Arc::new(Mutex::new(HashMap::new())),
                 announced: Arc::new(Mutex::new(HashSet::new())),
+                commands: Arc::new(Mutex::new(Vec::new())),
                 serve: Arc::new(Mutex::new(None)),
                 out,
             },
@@ -660,6 +756,7 @@ impl Bridge {
                 (sid.to_string(), None)
             }
         };
+        self.load_commands(&serve).await;
         let session = SessionState {
             cwd,
             model: DEFAULT_MODEL.to_string(),
@@ -683,7 +780,27 @@ impl Bridge {
             _ => json!({ "configOptions": options }),
         };
         self.reply(id, reply);
+        let commands = self.shared.commands.lock().await.clone();
+        if !commands.is_empty() {
+            self.shared
+                .send_update(&codearts_id, available_commands_frame(&commands));
+        }
     }
+
+    /// Discover CodeArts' built-in slash commands once per serve so codeg's
+    /// composer can suggest them without the CLI's unsupported `acp` command.
+    async fn load_commands(&self, serve: &Arc<Mutex<CodeArtsServe>>) {
+        if !self.shared.commands.lock().await.is_empty() {
+            return;
+        }
+        if let Ok(value) = serve.lock().await.api(Method::GET, "/command", None).await {
+            let parsed = parse_commands(&value);
+            if !parsed.is_empty() {
+                *self.shared.commands.lock().await = parsed;
+            }
+        }
+    }
+
     async fn handle_set_option(&self, id: Value, params: &Value) {
         let sid = params
             .get("sessionId")
@@ -765,11 +882,13 @@ impl Bridge {
             self.fail(id, -32000, "A turn is already running for this session");
             return;
         }
-        let parts = prompt_parts(params);
+        let mut parts = prompt_parts(params);
         if parts.is_empty() {
             self.fail(id, -32602, "Empty prompt");
             return;
         }
+        let commands = self.shared.commands.lock().await.clone();
+        expand_command_parts(&mut parts, &commands);
         if let Some(message) = session.error.clone() {
             self.shared.send_chunk(&sid, &message);
             self.reply(id, json!({ "stopReason": "end_turn" }));
@@ -1963,6 +2082,30 @@ mod tests {
         assert_eq!(update["size"], 1_048_576);
         assert_eq!(update["cost"]["amount"], 0.5);
         assert!(usage_update(&info, None).is_none());
+    }
+
+    #[test]
+    fn command_discovery_announces_and_expands_templates() {
+        let parsed = parse_commands(&json!([
+            { "name": "compact", "description": "Compact the chat", "template": "Compact: $ARGUMENTS" },
+            { "name": "review", "description": "Review changes" },
+            { "name": "", "description": "ignored" }
+        ]));
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(available_commands_frame(&parsed)["availableCommands"][0]["name"], "compact");
+        assert_eq!(available_commands_frame(&parsed)["availableCommands"][0]["description"], "Compact the chat");
+
+        let mut parts = vec![json!({ "type": "text", "text": "/compact now" })];
+        expand_command_parts(&mut parts, &parsed);
+        assert_eq!(parts[0]["text"], "Compact: now");
+
+        let mut parts = vec![json!({ "type": "text", "text": "/review" })];
+        expand_command_parts(&mut parts, &parsed);
+        assert_eq!(parts[0]["text"], "/review");
+
+        let mut parts = vec![json!({ "type": "text", "text": "please /compact now" })];
+        expand_command_parts(&mut parts, &parsed);
+        assert_eq!(parts[0]["text"], "please /compact now");
     }
 
     #[test]

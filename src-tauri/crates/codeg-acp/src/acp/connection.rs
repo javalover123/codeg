@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+#[path = "builtin_commands.rs"]
+mod builtin_commands;
+
 #[path = "mid_turn_prompts.rs"]
 mod mid_turn_prompts;
 
@@ -16494,6 +16497,7 @@ fn prepare_agent_bound_prompt(
     if agent_type == AgentType::Grok {
         blocks = normalize_grok_image_blocks(blocks);
     }
+    builtin_commands::expand_prompt(agent_type, &mut blocks);
     map_prompt_blocks(blocks)
 }
 
@@ -24812,9 +24816,11 @@ fn available_command_infos(
     commands: &[agent_client_protocol::schema::v1::AvailableCommand],
 ) -> Vec<AvailableCommandInfo> {
     let mut seen = HashSet::new();
-    commands
-        .iter()
-        .filter(|cmd| !is_config_option_state_command(agent_type, cmd.meta.as_ref()))
+    builtin_commands::merge_fallbacks(
+        agent_type,
+        commands
+            .iter()
+            .filter(|cmd| !is_config_option_state_command(agent_type, cmd.meta.as_ref()))
         .filter(|cmd| {
             agent_type != AgentType::ZCode
                 || !matches!(
@@ -24839,7 +24845,8 @@ fn available_command_infos(
                 skill_path: skill.flatten(),
             }
         })
-        .collect()
+            .collect(),
+    )
 }
 
 /// Whether an advertised command is a skill, read off JetBrains AIR's command
