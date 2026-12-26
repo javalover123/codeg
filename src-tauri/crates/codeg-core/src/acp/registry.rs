@@ -683,6 +683,11 @@ pub fn steering_prompt_required_min_version(agent_type: AgentType) -> Option<&'s
         // open approval, question or plan card does not lose one, whatever
         // the answer (see `steering_waits_out_open_permission`).
         AgentType::KimiCode => Some("2.11.0"),
+        // `codeg --codearts-bridge` implements `_session/steering` as a
+        // follow-up prompt_async on the running `codearts serve` session and
+        // honours the `promptRequired` idle contract (answering
+        // `promptRequired` rather than starting a detached turn when idle).
+        AgentType::CodeArts => Some("0.56.0"),
         _ => None,
     }
 }
@@ -14733,6 +14738,9 @@ mod tests {
         assert_eq!(
             steering_prompt_required_min_version(AgentType::KimiCode),
             Some("2.11.0")
+        assert_eq!(
+            steering_prompt_required_min_version(AgentType::CodeArts),
+            Some("0.56.0")
         );
         for agent in [
             AgentType::Gemini,

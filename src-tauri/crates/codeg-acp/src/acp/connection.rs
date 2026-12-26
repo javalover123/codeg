@@ -9639,6 +9639,9 @@ fn build_client_capabilities(
             | AgentType::Qoder
             | AgentType::OpenCode
             | AgentType::MiniMaxCode
+            // CodeArts serves OpenCode 1's REST/event API; its bridge relays
+            // `question.asked` as an OpenCode-shaped elicitation form.
+            | AgentType::CodeArts
     ) || crate::acp::agent_family::builtin_family(agent_type) == AgentType::Antigravity
     {
         client_capabilities = client_capabilities
@@ -14269,6 +14272,7 @@ async fn handle_elicitation_request(
             {
                 crate::acp::question::ElicitationPeer::Antigravity
             }
+            AgentType::CodeArts => crate::acp::question::ElicitationPeer::OpenCode,
             _ => crate::acp::question::ElicitationPeer::Other,
         };
         // Qoder announces its AskUserQuestion as a stream `tool_call` under
@@ -14282,7 +14286,7 @@ async fn handle_elicitation_request(
         // (`opencode_question_outcome`).
         (
             peer,
-            !matches!(s.agent_type, AgentType::Qoder | AgentType::OpenCode),
+            !matches!(s.agent_type, AgentType::Qoder | AgentType::OpenCode | AgentType::CodeArts),
         )
     };
     let is_opencode = peer == crate::acp::question::ElicitationPeer::OpenCode;

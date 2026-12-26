@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::Method;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
@@ -105,6 +105,11 @@ struct Shared {
     roots: Arc<Mutex<HashMap<String, String>>>,
     /// Outbound `session/request_permission` id → answer from codeg.
     pending_permissions: Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>,
+    /// Outbound `elicitation/create` id → answer from codeg.
+    pending_questions: Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>,
+    /// CodeArts asks one permission at a time per session; serialise the cards
+    /// so one cancelled/stale answer cannot reject another pending request.
+    permission_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     /// Tool call ids already announced to codeg (avoids duplicate tool_call frames).
     announced: Arc<Mutex<HashSet<String>>>,
     /// One serve per bridge process, started lazily on the first `session/new`.
@@ -121,6 +126,143 @@ struct Bridge {
     event_tx: mpsc::UnboundedSender<Value>,
 }
 
+fn build_question_form(session_id: &str, request: &Value) -> Option<Value> {
+    let _ = request.get("id").and_then(Value::as_str)?;
+    let questions = request.get("questions").and_then(Value::as_array)?;
+    if questions.is_empty() {
+        return None;
+    }
+    let count = questions.len().min(4);
+    let mut properties = Map::new();
+    for (idx, q) in questions.iter().take(count).enumerate() {
+        let field = format!("q{idx}");
+        let header: String = q
+            .get("header")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(12)
+            .collect();
+        let header = if header.is_empty() {
+            format!("Q{}", idx + 1)
+        } else {
+            header
+        };
+        let prompt = q
+            .get("question")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mut choices = Vec::new();
+        let mut seen = HashSet::new();
+        for option in q
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(4)
+        {
+            let label = option
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if label.is_empty() || !seen.insert(label.to_string()) {
+                continue;
+            }
+            let mut choice = json!({ "const": label, "title": label });
+            if let Some(desc) = option.get("description").and_then(Value::as_str) {
+                if !desc.trim().is_empty() {
+                    choice["description"] = json!(desc.trim());
+                }
+            }
+            choices.push(choice);
+        }
+        let multiple = q.get("multiple").and_then(Value::as_bool).unwrap_or(false);
+        let spec = if multiple {
+            json!({
+                "type": "array",
+                "title": header,
+                "description": prompt,
+                "items": { "anyOf": choices },
+                "minItems": 1,
+            })
+        } else {
+            json!({
+                "type": "string",
+                "title": header,
+                "description": prompt,
+                "oneOf": choices,
+            })
+        };
+        properties.insert(field.clone(), spec);
+        // OpenCode's custom-answer companion: codeg's card offers its own
+        // "Other" input and puts a typed answer back under `q{idx}`.
+        if q.get("custom").and_then(Value::as_bool) != Some(false) {
+            properties.insert(
+                format!("{field}_custom"),
+                json!({
+                    "type": "string",
+                    "title": format!("{header} (other)"),
+                    "description": "Type your own answer",
+                }),
+            );
+        }
+    }
+    Some(json!({
+        "mode": "form",
+        "sessionId": session_id,
+        "toolCallId": request
+            .pointer("/tool/callID")
+            .or_else(|| request.get("callID"))
+            .or_else(|| request.get("toolCallId"))
+            .and_then(Value::as_str)
+            .unwrap_or_else(|| request["id"].as_str().unwrap_or("")),
+        "message": "Questions",
+        "requestedSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": [],
+        }
+    }))
+}
+
+fn question_answers(result: &Value, count: usize) -> Option<Vec<Vec<String>>> {
+    if result.get("action").and_then(Value::as_str) != Some("accept") {
+        return None;
+    }
+    let content = result.get("content");
+    let mut answers = Vec::with_capacity(count);
+    for idx in 0..count {
+        let field = format!("q{idx}");
+        let mut selected: Vec<String> = Vec::new();
+        match content.and_then(|c| c.get(&field)) {
+            Some(Value::String(s)) if !s.trim().is_empty() => selected.push(s.clone()),
+            Some(Value::Array(arr)) => {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        selected.push(s.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+        if selected.is_empty() {
+            if let Some(Value::String(s)) =
+                content.and_then(|c| c.get(format!("{field}_custom")))
+            {
+                if !s.trim().is_empty() {
+                    selected.push(s.clone());
+                }
+            }
+        }
+        answers.push(selected);
+    }
+    Some(answers)
+}
+
 impl Bridge {
     fn new() -> Self {
         let (out, _rx) = mpsc::unbounded_channel();
@@ -132,6 +274,8 @@ impl Bridge {
                 roles: Arc::new(Mutex::new(HashMap::new())),
                 roots: Arc::new(Mutex::new(HashMap::new())),
                 pending_permissions: Arc::new(Mutex::new(HashMap::new())),
+                pending_questions: Arc::new(Mutex::new(HashMap::new())),
+                permission_locks: Arc::new(Mutex::new(HashMap::new())),
                 announced: Arc::new(Mutex::new(HashSet::new())),
                 serve: Arc::new(Mutex::new(None)),
                 out,
@@ -241,8 +385,15 @@ impl Bridge {
                 .map(str::to_string)
                 .or_else(|| id.as_u64().map(|n| n.to_string()));
             if let Some(key) = key {
-                if let Some(waiter) = self.shared.pending_permissions.lock().await.remove(&key) {
-                    let _ = waiter.send(params.get("outcome").cloned().unwrap_or(Value::Null));
+                // A JSON-RPC response to a request WE sent carries the answer
+                // under `result`, never `params`.
+                let result = message.get("result").cloned().unwrap_or(Value::Null);
+                if let Some(waiter) = self.shared.pending_questions.lock().await.remove(&key) {
+                    let _ = waiter.send(result);
+                } else if let Some(waiter) =
+                    self.shared.pending_permissions.lock().await.remove(&key)
+                {
+                    let _ = waiter.send(result);
                 }
             }
             return;
@@ -267,7 +418,16 @@ impl Bridge {
                             "loadSession": true,
                             "promptCapabilities": { "image": true, "embeddedContext": false }
                         },
-                        "authMethods": []
+                        "authMethods": [],
+                        "agentInfo": {
+                            "name": "codeg-codearts-bridge",
+                            "version": env!("CARGO_PKG_VERSION")
+                        },
+                        // CodeArts' CLI has no mid-turn injection endpoint, so
+                        // this bridge implements `_session/steering` by posting
+                        // the note as a follow-up prompt_async on the running
+                        // serve session, which CodeArts takes at its next step.
+                        "_meta": { "steering": { "supported": true } }
                     }),
                 );
             }
@@ -276,6 +436,7 @@ impl Bridge {
             "session/load" => self.handle_open_session(id, &params, OpenHow::Load).await,
             "session/fork" => self.handle_open_session(id, &params, OpenHow::Fork).await,
             "session/prompt" => self.handle_prompt(id, &params).await,
+            "_session/steering" => self.handle_steer(id, &params).await,
             "session/cancel" => {
                 self.shared.handle_cancel(&params).await;
                 self.reply(id, json!({}));
@@ -624,28 +785,8 @@ impl Bridge {
             }
         };
 
-        // Resolve the model and effort the same way the picker displays them.
-        let (model, effort) = {
-            let catalog = self.catalog.lock().await;
-            let found = catalog
-                .models()
-                .iter()
-                .find(|m| m.id == session.model)
-                .cloned()
-                .or_else(|| fallback_models().first().cloned());
-            match found {
-                Some(m) => {
-                    let effort = session
-                        .effort
-                        .clone()
-                        .or_else(|| default_effort_level(&m.effort_levels))
-                        .filter(|e| m.effort_levels.contains(e))
-                        .filter(|_| m.reasoning_capable);
-                    (m, effort)
-                }
-                None => (fallback_models()[0].clone(), None),
-            }
-        };
+        let model_context = self.model_context(&session).await;
+        let body = self.prompt_body(&session, &parts).await;
 
         // Register the idle waiter BEFORE posting, so a fast turn cannot be missed.
         let (idle_tx, idle_rx) = oneshot::channel();
@@ -659,20 +800,6 @@ impl Bridge {
             }
         }
 
-        let (provider_id, model_id) = match model.id.split_once('/') {
-            Some((provider, model)) => (provider.to_string(), model.to_string()),
-            None => ("huaweicloud-maas".to_string(), model.id.clone()),
-        };
-        let mut body = json!({
-            "parts": parts,
-            "model": { "providerID": provider_id, "modelID": model_id }
-        });
-        if let Some(variant) = effort.as_deref() {
-            body["variant"] = json!(variant);
-        }
-        if !session.mode.trim().is_empty() {
-            body["agent"] = json!(session.mode.trim());
-        }
         if let Err(message) = serve
             .lock()
             .await
@@ -693,7 +820,6 @@ impl Bridge {
             return;
         }
 
-        let model_context = model.context;
         let shared = self.shared.clone();
         let reply_id = id;
         let reply_sid = sid.clone();
@@ -752,6 +878,115 @@ impl Bridge {
             };
             shared.reply(reply_id, result);
         });
+    }
+
+    /// Resolve the selected model's context window for `usage_update`.
+    async fn model_context(&self, session: &SessionState) -> Option<u64> {
+        let catalog = self.catalog.lock().await;
+        catalog
+            .models()
+            .iter()
+            .find(|m| m.id == session.model)
+            .and_then(|m| m.context)
+            .or_else(|| fallback_models().first().and_then(|m| m.context))
+    }
+
+    /// Build the `/session/{id}/prompt_async` body used by both a normal turn
+    /// and a live `_session/steering` note.
+    async fn prompt_body(&self, session: &SessionState, parts: &[Value]) -> Value {
+        let (model, effort) = {
+            let catalog = self.catalog.lock().await;
+            let found = catalog
+                .models()
+                .iter()
+                .find(|m| m.id == session.model)
+                .cloned()
+                .or_else(|| fallback_models().first().cloned());
+            match found {
+                Some(m) => {
+                    let effort = session
+                        .effort
+                        .clone()
+                        .or_else(|| default_effort_level(&m.effort_levels))
+                        .filter(|e| m.effort_levels.contains(e))
+                        .filter(|_| m.reasoning_capable);
+                    (m, effort)
+                }
+                None => (fallback_models()[0].clone(), None),
+            }
+        };
+        let (provider_id, model_id) = match model.id.split_once('/') {
+            Some((provider, model)) => (provider.to_string(), model.to_string()),
+            None => ("huaweicloud-maas".to_string(), model.id.clone()),
+        };
+        let mut body = json!({
+            "parts": parts,
+            "model": { "providerID": provider_id, "modelID": model_id }
+        });
+        if let Some(variant) = effort.as_deref() {
+            body["variant"] = json!(variant);
+        }
+        if !session.mode.trim().is_empty() {
+            body["agent"] = json!(session.mode.trim());
+        }
+        body
+    }
+
+    /// Inject a live-feedback note into the running CodeArts turn.
+    ///
+    /// CodeArts' `prompt_async` appends a user message to the session and the
+    /// running prompt loop picks it up at its next step boundary (observed on
+    /// CLI 26.10.9: no intermediate `session.idle`, so the owning
+    /// `session/prompt` settles only after the note is answered). When no turn
+    /// is in flight, answer `promptRequired` instead of starting a detached
+    /// turn so codeg resubmits the note as an ordinary prompt.
+    async fn handle_steer(&self, id: Value, params: &Value) {
+        let sid = params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let Some(session) = self.shared.sessions.lock().await.get(&sid).cloned() else {
+            self.reply(id, json!({ "outcome": "promptRequired", "reason": "unknownSession" }));
+            return;
+        };
+        let text = params
+            .get("prompt")
+            .and_then(Value::as_array)
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .filter_map(|b| b.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
+        let text = text.trim().to_string();
+        if text.is_empty() || !session.busy {
+            self.reply(id, json!({ "outcome": "promptRequired", "reason": "noRunningTurn" }));
+            return;
+        }
+        let serve = match self.ensure_serve(&session.cwd).await {
+            Ok(serve) => serve,
+            Err(_) => {
+                self.reply(id, json!({ "outcome": "promptRequired", "reason": "noRunningTurn" }));
+                return;
+            }
+        };
+        let body = self.prompt_body(&session, &[json!({ "type": "text", "text": text })]).await;
+        let posted = serve
+            .lock()
+            .await
+            .api(
+                Method::POST,
+                &format!("/session/{}/prompt_async", session.codearts_id),
+                Some(&body),
+            )
+            .await;
+        match posted {
+            Ok(_) => self.reply(id, json!({ "outcome": "injected" })),
+            Err(_) => self.reply(id, json!({ "outcome": "promptRequired", "reason": "noRunningTurn" })),
+        }
     }
 }
 
@@ -1083,26 +1318,31 @@ impl Shared {
                 // the permission card is open.
                 let shared = self.clone();
                 let request = properties.clone();
+                let lock = shared
+                    .permission_locks
+                    .lock()
+                    .await
+                    .entry(owner.clone())
+                    .or_insert_with(|| Arc::new(Mutex::new(())))
+                    .clone();
                 tokio::spawn(async move {
+                    let _guard = lock.lock().await;
                     shared.ask_permission(&owner, &request).await;
                 });
             }
             "question.asked" => {
-                // codeg's ACP driver has no question tool here; reject so the
-                // turn does not hang (mirrors the reference bridge).
-                if let Some(id) = properties.get("id").and_then(Value::as_str) {
-                    if let Some(serve) = self.serve.lock().await.clone() {
-                        let _ = serve
-                            .lock()
-                            .await
-                            .api(
-                                Method::POST,
-                                &format!("/question/{id}/reject"),
-                                None,
-                            )
-                            .await;
-                    }
-                }
+                let Some(sid) = properties.get("sessionID").and_then(Value::as_str) else {
+                    return;
+                };
+                let Some(owner) = self.owner(sid, &directory).await else {
+                    return;
+                };
+                // Do not block the event stream on the user's answer.
+                let shared = self.clone();
+                let request = properties.clone();
+                tokio::spawn(async move {
+                    shared.ask_question(&owner, &request).await;
+                });
             }
             _ => {}
         }
@@ -1264,6 +1504,66 @@ impl Shared {
         }
     }
 
+    /// Relay CodeArts' `question.asked` into codeg's ask-user-question card as
+    /// an OpenCode-shaped `elicitation/create` form, then answer the serve's
+    /// `/question/{id}/reply`. Rejecting was the reference bridge's shortcut
+    /// (no question relay there), which produced "The user dismissed this
+    /// question" on every model ask with no card shown to the user.
+    async fn ask_question(&self, session_id: &str, request: &Value) {
+        let Some(question_id) = request.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        let Some(params) = build_question_form(session_id, request) else {
+            self.reject_question(question_id).await;
+            return;
+        };
+        let count = params["requestedSchema"]["properties"]
+            .as_object()
+            .map(|p| p.keys().filter(|k| !k.ends_with("_custom")).count())
+            .unwrap_or(0);
+        let request_id = uuid_like();
+        let (answer_tx, answer_rx) = oneshot::channel();
+        self.pending_questions
+            .lock()
+            .await
+            .insert(request_id.clone(), answer_tx);
+        self.send(json!({
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": "elicitation/create",
+            "params": params,
+        }));
+        let Ok(result) = answer_rx.await else {
+            self.reject_question(question_id).await;
+            return;
+        };
+        let Some(answers) = question_answers(&result, count) else {
+            self.reject_question(question_id).await;
+            return;
+        };
+        if let Some(serve) = self.serve.lock().await.clone() {
+            let _ = serve
+                .lock()
+                .await
+                .api(
+                    Method::POST,
+                    &format!("/question/{question_id}/reply"),
+                    Some(&json!({ "answers": answers })),
+                )
+                .await;
+        }
+    }
+
+    async fn reject_question(&self, question_id: &str) {
+        if let Some(serve) = self.serve.lock().await.clone() {
+            let _ = serve
+                .lock()
+                .await
+                .api(Method::POST, &format!("/question/{question_id}/reject"), None)
+                .await;
+        }
+    }
+
     /// Ask codeg to approve a CodeArts permission request, then relay the answer.
     async fn ask_permission(&self, session_id: &str, request: &Value) {
         let request_id = uuid_like();
@@ -1279,10 +1579,7 @@ impl Shared {
             "params": {
                 "sessionId": session_id,
                 "toolCall": {
-                    "toolCallId": request
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
+                    "toolCallId": permission_tool_call_id(request),
                     "status": "pending",
                     "title": request
                         .get("permission")
@@ -1300,15 +1597,7 @@ impl Shared {
             }
         }));
         let outcome = answer_rx.await.unwrap_or(Value::Null);
-        let selected = outcome
-            .get("optionId")
-            .and_then(Value::as_str)
-            .unwrap_or("reject");
-        let reply = if selected == "once" || selected == "always" {
-            selected
-        } else {
-            "reject"
-        };
+        let reply = permission_reply(&outcome);
         if let Some(id) = request.get("id").and_then(Value::as_str) {
             if let Some(serve) = self.serve.lock().await.clone() {
                 let _ = serve
@@ -1322,6 +1611,41 @@ impl Shared {
                     .await;
             }
         }
+    }
+}
+
+/// Point the permission card at the tool call it gates, falling back to the
+/// permission id when the event carries no tool reference.
+fn permission_tool_call_id(request: &Value) -> &str {
+    request
+        .pointer("/tool/callID")
+        .and_then(Value::as_str)
+        .or_else(|| request.get("id").and_then(Value::as_str))
+        .unwrap_or("")
+}
+
+/// Translate a `session/request_permission` response into the `/permission/{id}/reply`
+/// value CodeArts expects (`once` / `always` / `reject`).
+///
+/// codeg's ACP runtime answers with `{"outcome":{"outcome":"selected",
+/// "optionId":"once"}}`; a cancellation is `{"outcome":{"outcome":"cancelled"}}`.
+fn permission_reply(result: &Value) -> &'static str {
+    let outcome = result.get("outcome");
+    let selected = outcome
+        .and_then(|o| o.get("optionId"))
+        .and_then(Value::as_str);
+    let is_selected = outcome
+        .and_then(|o| o.get("outcome"))
+        .and_then(Value::as_str)
+        == Some("selected");
+    if is_selected {
+        match selected {
+            Some("once") => "once",
+            Some("always") => "always",
+            _ => "reject",
+        }
+    } else {
+        "reject"
     }
 }
 
@@ -1578,6 +1902,56 @@ mod tests {
     }
 
     #[test]
+    fn permission_tool_call_id_prefers_the_gated_call() {
+        let req = json!({"id": "per_1", "tool": {"callID": "write_1"}});
+        assert_eq!(permission_tool_call_id(&req), "write_1");
+        assert_eq!(permission_tool_call_id(&json!({"id": "per_2"})), "per_2");
+    }
+
+    #[test]
+    fn permission_reply_accepts_selected_allow_options() {
+        assert_eq!(
+            permission_reply(&json!({"outcome": {"outcome": "selected", "optionId": "once"}})),
+            "once"
+        );
+        assert_eq!(
+            permission_reply(&json!({"outcome": {"outcome": "selected", "optionId": "always"}})),
+            "always"
+        );
+        assert_eq!(
+            permission_reply(&json!({"outcome": {"outcome": "selected", "optionId": "reject"}})),
+            "reject"
+        );
+        assert_eq!(
+            permission_reply(&json!({"outcome": {"outcome": "cancelled"}})),
+            "reject"
+        );
+        assert_eq!(permission_reply(&Value::Null), "reject");
+    }
+
+    #[test]
+    fn steer_prompt_blocks_join_text() {
+        let params = json!({
+            "prompt": [
+                { "type": "text", "text": "first" },
+                { "type": "text", "text": "second" }
+            ]
+        });
+        let text = params
+            .get("prompt")
+            .and_then(Value::as_array)
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .filter_map(|b| b.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
+        assert_eq!(text, "first\nsecond");
+    }
+
+    #[test]
     fn usage_update_builds_an_acp_frame() {
         let info = json!({
             "tokens": { "input": 100, "output": 20, "cache": { "read": 30 } },
@@ -1589,5 +1963,54 @@ mod tests {
         assert_eq!(update["size"], 1_048_576);
         assert_eq!(update["cost"]["amount"], 0.5);
         assert!(usage_update(&info, None).is_none());
+    }
+
+    #[test]
+    fn question_relay_builds_a_parsable_opencode_elicitation_and_replies() {
+        let asked = json!({
+            "id": "que_1",
+            "sessionID": "ses_1",
+            "tool": { "callID": "question_0_50b48b29" },
+            "questions": [{
+                "header": "撤回方式",
+                "question": "e62dedd 已推送，如何撤回？",
+                "options": [
+                    { "label": "reset + 强推", "description": "改写远程历史" },
+                    { "label": "revert 反向提交", "description": "不改写历史" }
+                ]
+            }]
+        });
+        let params = build_question_form("ses_1", &asked).unwrap();
+        assert_eq!(params["toolCallId"], "question_0_50b48b29");
+        assert!(crate::acp::question::is_opencode_question_form(&params));
+        let plan = crate::acp::question::classify_elicitation(
+            &params,
+            crate::acp::question::ElicitationPeer::OpenCode,
+        )
+        .unwrap();
+        let crate::acp::question::ElicitationPlan::Questions(questions) = plan else {
+            panic!("expected a question form");
+        };
+        assert_eq!(questions.specs.len(), 1);
+        assert_eq!(questions.specs[0].header, "撤回方式");
+        assert_eq!(questions.specs[0].question, "e62dedd 已推送，如何撤回？");
+        assert_eq!(questions.specs[0].options.len(), 2);
+
+        let reply = json!({"action": "accept", "content": {"q0": "revert 反向提交"}});
+        assert_eq!(
+            question_answers(&reply, 1),
+            Some(vec![vec!["revert 反向提交".to_string()]])
+        );
+        let custom = json!({"action": "accept", "content": {"q0": "我自己处理"}});
+        assert_eq!(
+            question_answers(&custom, 1),
+            Some(vec![vec!["我自己处理".to_string()]])
+        );
+        // An "Unanswered" accept lets the turn continue without dismissing.
+        assert_eq!(
+            question_answers(&json!({"action": "accept"}), 1),
+            Some(vec![Vec::<String>::new()])
+        );
+        assert_eq!(question_answers(&json!({"action": "decline"}), 1), None);
     }
 }
