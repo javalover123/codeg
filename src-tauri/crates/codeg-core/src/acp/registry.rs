@@ -662,6 +662,36 @@ pub fn steering_prompt_required_min_version(agent_type: AgentType) -> Option<&'s
         // honours the `promptRequired` idle contract (answering
         // `promptRequired` rather than starting a detached turn when idle).
         AgentType::CodeArts => Some("0.56.0"),
+        // 2.2.7 added `_session/steering` to `opencode acp`, advertised as
+        // top-level `_meta.steering.supported` (and `agentInfo.version` is the
+        // CLI version, e.g. "2.2.7"). Its `initialize` opt-in
+        // `idleBehavior = "promptRequired"` answers `promptRequired` /
+        // `noRunningTurn` on an idle session and feeds the text into the
+        // running turn while the owning `session/prompt` stays open (verified
+        // against the 2.2.7 binary: `promptRequired` and `noRunningTurn`
+        // present, `startedNewTurn` absent). A `/goal` continuation keeps the
+        // session busy without an open prompt and still answers `injected`;
+        // that is a running turn rather than a detached one, and codeg's
+        // `startedNewTurn` downgrade guard covers any race that does detach.
+        AgentType::OpenCode => Some("2.2.7"),
+        // `zcode-acp-server` 0.116.x (pinned 0.116.5) implements
+        // `_session/steering` in `dist/handlers/steering.js` (#352) over
+        // `v4/command sendText`, advertising `_meta.steering =
+        // {supported: true, timings: ["now","next"]}`. It honours
+        // `idleBehavior = "promptRequired"` (explicitly declining codex's
+        // `startedNewTurn` idle behavior) and answers `injected` for a live
+        // guide, `queued` when the input runs at the next boundary, and
+        // `promptRequired` when no turn runs. The remaining race where the
+        // turn ends before backend admission returns `startedNewTurn`, which
+        // codeg records delivered and uses to downgrade native steering.
+        AgentType::ZCode => Some("0.116.5"),
+        // TRAE CLI's official ACP docs declare `_meta.steering.supported:
+        // true` and `_session/steering` injecting into the running turn
+        // (`outcome: "injected"`) without cancelling or replacing the owning
+        // prompt (verified live on 0.209.1). Its `promptRequired` idle opt-in
+        // is not documented, so the floor is the version with ACP steering
+        // and codeg's `startedNewTurn` downgrade guard bounds the idle race.
+        AgentType::Trae => Some("0.209.1"),
         _ => None,
     }
 }
@@ -13668,7 +13698,7 @@ mod tests {
     }
 
     #[test]
-    fn steering_prompt_required_min_version_gates_claude_codex_deepseek_and_pi() {
+    fn steering_prompt_required_min_version_gates_native_steering_agents() {
         // The native-steering policy bit: only an adapter that honors the
         // `promptRequired` opt-in AND keeps the owning prompt in flight across
         // a steered turn gets a minimum version. The floor is the release that
@@ -13701,11 +13731,29 @@ mod tests {
             steering_prompt_required_min_version(AgentType::CodeArts),
             Some("0.56.0")
         );
+        assert_eq!(
+            steering_prompt_required_min_version(AgentType::OpenCode),
+            Some("2.2.7")
+        );
+        assert_eq!(
+            steering_prompt_required_min_version(AgentType::ZCode),
+            Some("0.116.5")
+        );
+        assert_eq!(
+            steering_prompt_required_min_version(AgentType::Trae),
+            Some("0.209.1")
+        );
         for agent in [
             AgentType::Gemini,
             AgentType::OpenClaw,
             AgentType::Grok,
             AgentType::Antigravity,
+            AgentType::CodeBuddy,
+            AgentType::KimiCode,
+            AgentType::Hermes,
+            AgentType::Cline,
+            AgentType::CommandCode,
+            AgentType::MiniMaxCode,
             AgentType::Custom("acme"),
         ] {
             assert_eq!(steering_prompt_required_min_version(agent), None);

@@ -8544,6 +8544,10 @@ async fn send_stop_async_task_request(
 fn parse_steer_outcome(raw: &serde_json::Value) -> Result<SteerOutcome, AcpError> {
     match raw.get("outcome").and_then(serde_json::Value::as_str) {
         Some("injected") => Ok(SteerOutcome::Injected),
+        // zcode-acp-server's `priority: "next"` (or a live guide that fell
+        // back to queue upstream) consumes the note and runs it at the next
+        // boundary of the same turn — delivered, never resent.
+        Some("queued") => Ok(SteerOutcome::Injected),
         Some("promptRequired") => Ok(SteerOutcome::PromptRequired),
         Some("startedNewTurn") => Ok(SteerOutcome::StartedNewTurn),
         other => Err(AcpError::protocol(format!(
@@ -11837,6 +11841,13 @@ async fn run_connection(
                 init_resp.agent_info.as_ref(),
             ) {
                 Some(NativeSteering::SessionSteering)
+            } else if agent_type == AgentType::Hermes {
+                // Hermes's ACP adapter advertises `/steer` in
+                // `available_commands_update` rather than `_meta.steering`,
+                // and dispatches it from a concurrent `session/prompt`.
+                Some(NativeSteering::MidTurnPrompt(
+                    crate::acp::feedback::MidTurnAdapter::HermesSlash,
+                ))
             } else {
                 mid_turn_prompts::adapter(
                     init_resp.agent_capabilities.meta.as_ref(),
@@ -38252,6 +38263,46 @@ mod tests {
             None,
             Some(&proven)
         ));
+    }
+
+    #[test]
+    fn opencode_zcode_and_trae_steer_natively_from_their_advertised_version() {
+        use agent_client_protocol::schema::v1::Implementation;
+        let advertised = meta_map(serde_json::json!({"steering": {"supported": true}}));
+        for (agent, name, floor, stale) in [
+            (AgentType::OpenCode, "OpenCode", "2.2.7", "2.2.6"),
+            (AgentType::ZCode, "zcode-acp-server", "0.116.5", "0.116.4"),
+            (AgentType::Trae, "traecli-acp", "0.209.1", "0.209.0"),
+        ] {
+            assert!(synthesize_native_steering(
+                agent,
+                Some(&advertised),
+                Some(&Implementation::new(name, floor)),
+            ));
+            assert!(synthesize_native_steering(
+                agent,
+                Some(&advertised),
+                Some(&Implementation::new(name, "9.0.0")),
+            ));
+            assert!(!synthesize_native_steering(
+                agent,
+                Some(&advertised),
+                Some(&Implementation::new(name, stale)),
+            ));
+            assert!(!synthesize_native_steering(agent, Some(&advertised), None));
+            assert!(!synthesize_native_steering(agent, None, Some(&Implementation::new(name, floor))));
+        }
+        // ZCode's `queued` (priority "next" / guide fell back to queue) is
+        // consumed and runs at the next boundary of the same turn.
+        assert_eq!(
+            parse_steer_outcome(&serde_json::json!({"outcome": "queued"})).unwrap(),
+            SteerOutcome::Injected
+        );
+        assert_eq!(
+            parse_steer_outcome(&serde_json::json!({"outcome": "promptRequired", "reason": "noRunningTurn"})).unwrap(),
+            SteerOutcome::PromptRequired
+        );
+        assert!(parse_steer_outcome(&serde_json::json!({"outcome": "bogus"})).is_err());
     }
 
     /// #892: a custom entry running claude-agent-acp (a second Claude account,
