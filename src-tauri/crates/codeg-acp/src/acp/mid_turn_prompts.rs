@@ -90,6 +90,9 @@ pub(super) async fn prompt_after_antigravity_cancel(
 enum Receipt {
     ClientEcho(String),
     Submitted {
+        /// Which mid-turn adapter sent the prompt; slash adapters only
+        /// acknowledge the guidance and leave the original turn in charge.
+        adapter: MidTurnAdapter,
         note_id: Option<String>,
         steer_id: String,
     },
@@ -163,7 +166,49 @@ impl MidTurnPrompts {
                         Some(&steer_id),
                     )
                     .await;
-                (response, Receipt::Submitted { note_id, steer_id })
+                (
+                    response,
+                    Receipt::Submitted {
+                        adapter,
+                        note_id,
+                        steer_id,
+                    },
+                )
+            }
+            MidTurnAdapter::HermesSlash => {
+                // Hermes's ACP adapter dispatches `/steer <text>` from a
+                // concurrent `session/prompt` and answers it immediately while
+                // queuing the guidance into the running turn. Slash dispatch is
+                // skipped when the prompt carries attachments, so a note with
+                // any is left for the composer's next-prompt queue instead of
+                // silently losing it.
+                let Some(text) = hermes_steer_text(&submission.blocks) else {
+                    let _ = submission.reply.send(Err(AcpError::NoActiveTurn));
+                    return;
+                };
+                let request = PromptRequest::new(
+                    sid.clone(),
+                    map_prompt_blocks(vec![PromptInputBlock::Text { text }]),
+                );
+                let response = cx.send_request_to(Agent, request);
+                let steer_id = uuid::Uuid::new_v4().to_string();
+                let note_id = submission
+                    .publish(
+                        SteerOutcome::Submitted,
+                        agent_type,
+                        sid,
+                        ledger,
+                        Some(&steer_id),
+                    )
+                    .await;
+                (
+                    response,
+                    Receipt::Submitted {
+                        adapter,
+                        note_id,
+                        steer_id,
+                    },
+                )
             }
         };
         self.issued += 1;
@@ -232,8 +277,14 @@ impl MidTurnPrompts {
         ledger: &PromptLedger,
     ) -> Option<AcpEvent> {
         let mut event = None;
+        // Whether this prompt's final response may settle the turn.
+        let mut owns_turn_result = true;
         match receipt {
-            Receipt::Submitted { note_id, steer_id } => {
+            Receipt::Submitted {
+                adapter,
+                note_id,
+                steer_id,
+            } => {
                 if response.is_err() {
                     record_steer_rejected(agent_type, &sid.0, &steer_id).await;
                 }
@@ -241,6 +292,10 @@ impl MidTurnPrompts {
                 if response.is_err() {
                     return event;
                 }
+                // Hermes's `/steer` prompt is only an acknowledgement: the
+                // guidance runs inside the ORIGINAL turn, so its `end_turn`
+                // must not settle the turn early.
+                owns_turn_result = adapter != MidTurnAdapter::HermesSlash;
             }
             Receipt::ClientEcho(id) => {
                 if let Some(submission) = self.submissions.remove(&id).flatten() {
@@ -264,10 +319,11 @@ impl MidTurnPrompts {
         }
         // The latest accepted prompt owns the final stop reason and usage,
         // even when an earlier RPC answers last.
-        if self
-            .last_response
-            .as_ref()
-            .is_none_or(|(last, _)| ordinal > *last)
+        if owns_turn_result
+            && self
+                .last_response
+                .as_ref()
+                .is_none_or(|(last, _)| ordinal > *last)
         {
             self.last_response = Some((ordinal, response));
         }
@@ -301,7 +357,7 @@ impl MidTurnPrompts {
     ) {
         for submission in self.submissions.drain().filter_map(|(_, s)| s) {
             let _ = submission.reply.send(Err(AcpError::protocol(
-                "Turn cancelled before Devin acknowledged the message",
+                "Turn cancelled before the agent acknowledged the message",
             )));
         }
         // session/cancel is already on the wire. Dropping outstanding requests
@@ -312,7 +368,10 @@ impl MidTurnPrompts {
             receipt, response, ..
         }) = self.responses.next().await
         {
-            if let Receipt::Submitted { note_id, steer_id } = receipt {
+            if let Receipt::Submitted {
+                note_id, steer_id, ..
+            } = receipt
+            {
                 if response.is_err() {
                     record_steer_rejected(agent_type, &sid.0, &steer_id).await;
                 }
@@ -334,6 +393,21 @@ impl MidTurnPrompts {
             }
         }
     }
+}
+
+/// The `/steer <text>` body Hermes's ACP adapter dispatches as a slash
+/// command while a turn runs. `None` for an empty note or one carrying
+/// attachments (Hermes skips slash dispatch on prompts with attachments).
+fn hermes_steer_text(blocks: &[PromptInputBlock]) -> Option<String> {
+    let mut parts = Vec::new();
+    for block in blocks {
+        match block {
+            PromptInputBlock::Text { text } => parts.push(text.as_str()),
+            _ => return None,
+        }
+    }
+    let text = parts.join("\n").trim().to_string();
+    (!text.is_empty()).then(|| format!("/steer {text}"))
 }
 
 /// Settle a note whose prompt had no early receipt. A cancelled reply is left
@@ -416,6 +490,40 @@ mod tests {
             prompts.turn_result(Ok(PromptResponse::new(StopReason::Cancelled)))
                 .is_ok_and(|r| r.stop_reason == StopReason::Cancelled),
             "without concurrent prompts the original answer stands"
+        );
+    }
+
+    #[test]
+    fn hermes_steer_text_is_text_only_and_commands_the_running_turn() {
+        assert_eq!(
+            hermes_steer_text(&[PromptInputBlock::Text {
+                text: " use the v2 API ".into()
+            }]),
+            Some("/steer use the v2 API".into())
+        );
+        assert_eq!(hermes_steer_text(&[]), None);
+        assert_eq!(
+            hermes_steer_text(&[PromptInputBlock::Text { text: "  ".into() }]),
+            None
+        );
+        assert_eq!(
+            hermes_steer_text(&[PromptInputBlock::Image {
+                data: "AAAA".into(),
+                mime_type: "image/png".into(),
+                uri: None,
+            }]),
+            None
+        );
+        assert_eq!(
+            hermes_steer_text(&[
+                PromptInputBlock::Text {
+                    text: "first".into()
+                },
+                PromptInputBlock::Text {
+                    text: "second".into()
+                },
+            ]),
+            Some("/steer first\nsecond".into())
         );
     }
 

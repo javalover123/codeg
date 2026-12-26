@@ -39,6 +39,10 @@ pub enum NativeSteering {
 pub enum MidTurnAdapter {
     Devin,
     AntigravityCli,
+    /// Hermes Agent's `/steer` ACP slash command: a concurrent `session/prompt`
+    /// that the adapter answers at once while injecting the guidance into the
+    /// running turn.
+    HermesSlash,
 }
 
 impl NativeSteering {
@@ -47,13 +51,19 @@ impl NativeSteering {
     /// `_session/steering` (`SessionSteering`) and Devin's echoed mid-turn
     /// prompt (`MidTurnAdapter::Devin`) resolve `submit_feedback` as
     /// `FeedbackStatus::Delivered` only after the adapter confirms it took the
-    /// message. The Antigravity CLI gives no early receipt: `submit_feedback`
-    /// returns `FeedbackStatus::Sent` as soon as the concurrent prompt is on
-    /// the wire, and a rejection only arrives later when that RPC answers.
+    /// message. The Antigravity CLI and Hermes's `/steer` slash give no early
+    /// receipt: `submit_feedback` returns `FeedbackStatus::Sent` as soon as the
+    /// concurrent prompt is on the wire, and a rejection only arrives later
+    /// when that RPC answers.
     /// Automated callers that treat a returned `Ok` as durable delivery without
     /// a failure-retry UI strip need an immediate confirmation.
     pub fn confirms_on_send(self) -> bool {
-        !matches!(self, Self::MidTurnPrompt(MidTurnAdapter::AntigravityCli))
+        !matches!(
+            self,
+            Self::MidTurnPrompt(
+                MidTurnAdapter::AntigravityCli | MidTurnAdapter::HermesSlash
+            )
+        )
     }
 }
 
@@ -490,5 +500,6 @@ mod tests {
         assert!(NativeSteering::SessionSteering.confirms_on_send());
         assert!(NativeSteering::MidTurnPrompt(MidTurnAdapter::Devin).confirms_on_send());
         assert!(!NativeSteering::MidTurnPrompt(MidTurnAdapter::AntigravityCli).confirms_on_send());
+        assert!(!NativeSteering::MidTurnPrompt(MidTurnAdapter::HermesSlash).confirms_on_send());
     }
 }
