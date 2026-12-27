@@ -252,6 +252,11 @@
         "appliedToast": "Fond d'écran appliqué",
         "credit": "Images de wallhaven.cc · SFW uniquement"
       }
+    },
+    "welcomePanel": {
+      "sectionTitle": "Zone de sélection du mode",
+      "sectionDescription": "Les cartes de raccourci « Développement / Bureautique » affichées au-dessus du champ de saisie sur la page de nouvelle conversation.",
+      "showQuickActions": "Afficher sur la page de nouvelle conversation"
     }
   },
   "SystemSettings": {
@@ -351,7 +356,21 @@
       "downloadFailed": "Impossible de télécharger le paquet de mise à jour. Veuillez réessayer plus tard.",
       "installFailed": "Impossible d’installer la mise à jour. Fermez l’app puis réessayez.",
       "unknown": "La mise à jour a échoué. Veuillez réessayer plus tard."
-    }
+    },
+    "modelCatalogTitle": "Catalogue de modèles",
+    "modelCatalogDescription": "La liste des modèles qui complète la fenêtre de contexte, la sortie maximale et les niveaux de raisonnement des ID personnalisés. Téléchargée depuis l’URL ci-dessous et mise en cache localement.",
+    "modelCatalogUrlLabel": "URL du catalogue",
+    "modelCatalogUrlHint": "Un model_prices_and_context_window.json compatible litellm. Le téléchargement passe par le proxy ci-dessus.",
+    "modelCatalogAutoUpdate": "Mise à jour automatique",
+    "modelCatalogAutoUpdateHint": "Actualisé une fois par jour en arrière-plan.",
+    "modelCatalogRefresh": "Actualiser maintenant",
+    "modelCatalogRefreshing": "Actualisation…",
+    "modelCatalogRefreshed": "Catalogue mis à jour : {count} modèles",
+    "modelCatalogRefreshFailed": "Échec de l’actualisation : {message}",
+    "modelCatalogSaveFailed": "Impossible d’enregistrer les paramètres du catalogue : {message}",
+    "modelCatalogRestoreDefault": "Rétablir la valeur par défaut",
+    "modelCatalogSummary": "{count} modèles · mis à jour {time}",
+    "modelCatalogSummaryNever": "{count} modèles · instantané intégré"
   },
   "VersionControlSettings": {
     "loading": "Chargement...",
@@ -3814,7 +3833,10 @@
         "mentionGroupAssistant": "Assistants",
         "mentionManageAssistants": "Gérer les assistants…",
         "promptSuggestionHint": "Espace pour utiliser",
-        "writeWhileOffline": "Écrivez, puis envoyez une fois connecté"
+        "writeWhileOffline": "Écrivez, puis envoyez une fois connecté",
+        "promptSuggestion": "{suggestion} (Tab pour l’utiliser)",
+        "usePromptSuggestion": "Utiliser la réponse suggérée",
+        "recommendedValue": "Recommandé : {value}"
       },
       "messageQueue": {
         "addToQueue": "Mettre en file",
@@ -3888,14 +3910,63 @@
             "morph3d": "Crée une présentation Morph 3D avec des modèles GLB et des mouvements de caméra :\n\n[décris ici ton sujet et le concept visuel en 3D]",
             "academic": "Rédige un article académique dans Word avec les exigences suivantes :\n\n[décris ici ton sujet de recherche, la méthodologie et les principaux résultats]",
             "financial": "Crée un modèle financier dans Excel avec les exigences suivantes :\n\n[décris ici tes états financiers, projections et analyses]",
-            "dashboard": "Crée un tableau de bord de données dans Excel avec les exigences suivantes :\n\n[décris ici ta source de données, les KPI et les graphiques]"
+            "dashboard": "Crée un tableau de bord de données dans Excel avec les exigences suivantes :\n\n[décris ici ta source de données, les KPI et les graphiques]",
+            "scientific-brainstorming": "Aide-moi à imaginer des pistes de recherche : explore les liens interdisciplinaires, questionne les hypothèses et repère les lacunes prometteuses. Le domaine que j'explore : ",
+            "hypothesis-generation": "Aide-moi à transformer ces observations en hypothèses testables, avec des prédictions claires, des mécanismes plausibles et des expériences. Mes observations : ",
+            "experimental-design": "Aide-moi à concevoir une expérience rigoureuse avant de collecter des données : le plan, la randomisation, les contrôles et comment éviter les facteurs de confusion. Ce que je veux étudier : ",
+            "statistical-power": "Aide-moi à déterminer la taille d'échantillon nécessaire : guide-moi dans une analyse de puissance (taille d'effet, alpha, puissance) pour mon plan. Détails : ",
+            "statistical-analysis": "Aide-moi à analyser ces données correctement : choisir le bon test, vérifier les hypothèses, rapporter les tailles d'effet et rédiger. Mes données et ma question : ",
+            "exploratory-data-analysis": "Fais une analyse exploratoire de mon fichier de données : résume sa structure, sa qualité et les motifs notables, puis propose les prochaines étapes. Le fichier est : ",
+            "scientific-visualization": "Aide-moi à créer une figure de qualité publication : mise en page claire, barres d'erreur honnêtes, palette adaptée au daltonisme et mise en forme de revue. Ce que je veux montrer : ",
+            "scientific-critical-thinking": "Aide-moi à évaluer de façon critique cette étude ou affirmation : apprécie la qualité des preuves, repère les biais et facteurs de confusion, et pèse les conclusions. La voici : ",
+            "paper-lookup": "Aide-moi à trouver des articles pertinents et du texte intégral en libre accès dans les bases de données savantes, avec des citations réutilisables. Je cherche : "
           },
           "notEnabled": {
             "title": "La compétence « {skill} » n’est pas encore activée pour {agent}",
             "description": "Activez-la dans Ingénierie du harness › Packs de compétences pour l’utiliser ici.",
             "action": "Activer",
-            "showPlugin": "Afficher le plugin"
-          }
+            "showPlugin": "Afficher le plugin",
+            "hint": "Compétence non activée"
+          },
+          "excelDesc": "Tableaux, formules et graphiques",
+          "wordDesc": "Rapports, lettres et notes",
+          "pptDesc": "Diapositives au design professionnel",
+          "pitchDeckDesc": "Présentation de levée avec indicateurs",
+          "morphDesc": "Transitions de diapositive cinématographiques",
+          "morph3dDesc": "Modèles 3D avec mouvements de caméra",
+          "academicDesc": "Recherche avec citations et structure",
+          "financialDesc": "États, DCF et projections",
+          "dashboardDesc": "KPI et analyses à partir de vos données",
+          "paper-lookup": "Recherche d'articles",
+          "paper-lookupDesc": "Rechercher dans 18 API savantes (PubMed, arXiv, OpenAlex, Crossref…) articles, citations et texte intégral en libre accès.",
+          "scientific-critical-thinking": "Pensée critique",
+          "scientific-critical-thinkingDesc": "Évaluer les affirmations scientifiques et la qualité des preuves : repérer biais et facteurs de confusion, appliquer GRADE.",
+          "scientific-visualization": "Visualisation scientifique",
+          "scientific-visualizationDesc": "Figures de publication fidèles et accessibles : dispositions multipanneaux, représentation de l'incertitude, audit couleur et contraste, et planification de l'export pour les revues.",
+          "exploratory-data-analysis": "Analyse exploratoire des données",
+          "exploratory-data-analysisDesc": "Exploration locale et bornée des fichiers de données scientifiques pris en charge : structure, audit des valeurs manquantes et aberrantes, et rapport EDA.",
+          "statistical-analysis": "Analyse statistique",
+          "statistical-analysisDesc": "Analyse statistique guidée : choix du test, vérification des hypothèses, tailles d'effet et rapport au format APA.",
+          "statistical-power": "Puissance statistique",
+          "statistical-powerDesc": "Analyse de la taille d'échantillon et de la puissance : effectifs nécessaires, effets minimaux détectables, courbes de puissance.",
+          "experimental-design": "Plan d'expérience",
+          "experimental-designDesc": "Concevoir des études rigoureuses avant la collecte : randomisation, blocs, contrôles et plans factoriels/DOE.",
+          "hypothesis-generation": "Génération d'hypothèses",
+          "hypothesis-generationDesc": "Transformer des observations en hypothèses testables avec prédictions, mécanismes et expériences de test.",
+          "scientific-brainstorming": "Brainstorming scientifique",
+          "scientific-brainstormingDesc": "Idéation de recherche ouverte : explorer les liens interdisciplinaires, questionner les hypothèses, repérer les lacunes.",
+          "tabs": {
+            "office": "Bureautique",
+            "coding": "Développement",
+            "research": "Recherche"
+          },
+          "coding": {
+            "brainstormingDesc": "Explorer intention et besoins avant de coder",
+            "debuggingDesc": "Trouver la cause racine avant de corriger",
+            "writingSkillsDesc": "Créer, modifier et vérifier des skills réutilisables"
+          },
+          "scrollPrev": "Afficher les compétences précédentes",
+          "scrollNext": "Afficher plus de compétences"
         }
       },
       "agentSelector": {
@@ -4628,7 +4699,9 @@
       "toasts": {
         "openFolderFailed": "Échec de l'ouverture du dossier",
         "openStashFailed": "Échec de l'ouverture de la fenêtre de remisage",
-        "openMergeFailed": "Échec de l'ouverture de la fenêtre de fusion"
+        "openMergeFailed": "Échec de l'ouverture de la fenêtre de fusion",
+        "folderChanged": "Basculé vers {name}",
+        "switchedToChatMode": "Basculé en mode discussion"
       }
     },
     "cloneDialog": {
@@ -15501,5 +15574,12 @@
       "took": "{seconds} s",
       "nothing": "Rien n’a été reconnu."
     }
+  },
+  "ModelCatalog": {
+    "summary": "{count} modèles · mis à jour {time}",
+    "neverUpdated": "jamais mis à jour",
+    "loading": "Chargement du catalogue de modèles…",
+    "noMatch": "Aucun modèle du catalogue ne correspond",
+    "refresh": "Actualiser le catalogue"
   }
 }

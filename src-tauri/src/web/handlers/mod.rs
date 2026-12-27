@@ -41,6 +41,7 @@ pub mod skills;
 pub mod logging;
 pub mod mcp;
 pub mod mcp_service;
+pub mod model_catalog;
 pub mod model_provider;
 pub mod native_routes;
 pub mod office_tools;

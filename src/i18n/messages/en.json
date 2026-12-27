@@ -252,6 +252,11 @@
         "appliedToast": "Wallpaper applied",
         "credit": "Images from wallhaven.cc · SFW only"
       }
+    },
+    "welcomePanel": {
+      "sectionTitle": "Mode selection area",
+      "sectionDescription": "The Code Development / Office Work shortcut cards shown above the composer on the new conversation page.",
+      "showQuickActions": "Show on the new conversation page"
     }
   },
   "SystemSettings": {
@@ -351,7 +356,21 @@
       "downloadFailed": "Failed to download update package. Please try again later.",
       "installFailed": "Failed to install update. Please close the app and try again.",
       "unknown": "Update failed. Please try again later."
-    }
+    },
+    "modelCatalogTitle": "Model catalog",
+    "modelCatalogDescription": "The model list that autofills context window, max output and reasoning levels for custom model ids. Downloaded from the URL below and cached on this machine.",
+    "modelCatalogUrlLabel": "Catalog URL",
+    "modelCatalogUrlHint": "A litellm-compatible model_prices_and_context_window.json. Downloads go through the proxy above.",
+    "modelCatalogAutoUpdate": "Update automatically",
+    "modelCatalogAutoUpdateHint": "Refresh once a day in the background.",
+    "modelCatalogRefresh": "Refresh now",
+    "modelCatalogRefreshing": "Refreshing…",
+    "modelCatalogRefreshed": "Model catalog updated: {count} models",
+    "modelCatalogRefreshFailed": "Refresh failed: {message}",
+    "modelCatalogSaveFailed": "Could not save the model catalog settings: {message}",
+    "modelCatalogRestoreDefault": "Restore default",
+    "modelCatalogSummary": "{count} models · updated {time}",
+    "modelCatalogSummaryNever": "{count} models · bundled snapshot"
   },
   "VersionControlSettings": {
     "loading": "Loading...",
@@ -3814,7 +3833,10 @@
         "mentionGroupAssistant": "Assistants",
         "mentionManageAssistants": "Manage assistants…",
         "promptSuggestionHint": "Space to use",
-        "writeWhileOffline": "Write now, send once connected"
+        "writeWhileOffline": "Write now, send once connected",
+        "promptSuggestion": "{suggestion} (Tab to use)",
+        "usePromptSuggestion": "Use suggested reply",
+        "recommendedValue": "Recommended: {value}"
       },
       "messageQueue": {
         "addToQueue": "Queue message",
@@ -3888,14 +3910,63 @@
             "morph3d": "Create a 3D Morph presentation with GLB models and camera moves:\n\n[describe your topic and 3D visual concept here]",
             "academic": "Write an academic paper in Word with the following requirements:\n\n[describe your research topic, methodology, and key findings here]",
             "financial": "Create a financial model in Excel with the following requirements:\n\n[describe your financial statements, projections, and analysis here]",
-            "dashboard": "Create a data dashboard in Excel with the following requirements:\n\n[describe your data source, KPIs, and charts here]"
+            "dashboard": "Create a data dashboard in Excel with the following requirements:\n\n[describe your data source, KPIs, and charts here]",
+            "scientific-brainstorming": "Help me brainstorm research directions — explore interdisciplinary connections, challenge assumptions, and surface promising gaps. The area I'm exploring: ",
+            "hypothesis-generation": "Help me turn these observations into testable hypotheses — with clear predictions, plausible mechanisms, and experiments to test them. My observations: ",
+            "experimental-design": "Help me design a rigorous experiment before I collect data — the design, randomization, controls, and how to avoid confounding. What I want to study: ",
+            "statistical-power": "Help me determine the sample size I need — walk me through a power analysis (effect size, alpha, power) for my design. Details: ",
+            "statistical-analysis": "Help me analyze this data properly — choose the right test, check assumptions, report effect sizes, and write it up. My data and question: ",
+            "exploratory-data-analysis": "Do an exploratory analysis of my data file — summarize its structure, quality, and notable patterns, then suggest next steps. The file is: ",
+            "scientific-visualization": "Help me make a publication-quality figure — clear layout, honest error bars, a colorblind-safe palette, and journal formatting. What I want to show: ",
+            "scientific-critical-thinking": "Help me critically appraise this study or claim — assess the evidence quality, spot biases and confounders, and weigh the conclusions. Here it is: ",
+            "paper-lookup": "Help me find relevant papers and open-access full text across scholarly databases, with citations I can reuse. I'm looking for: "
           },
           "notEnabled": {
             "title": "“{skill}” isn’t enabled for {agent} yet",
             "description": "Enable it in Harness Engineering › Skill Packs to use it here.",
             "action": "Enable",
-            "showPlugin": "Show plugin"
-          }
+            "showPlugin": "Show plugin",
+            "hint": "Skill not enabled"
+          },
+          "excelDesc": "Data tables, formulas & charts",
+          "wordDesc": "Reports, letters & memos",
+          "pptDesc": "Slides with professional design",
+          "pitchDeckDesc": "Fundraising deck with key metrics",
+          "morphDesc": "Cinematic slide transitions",
+          "morph3dDesc": "3D models with camera moves",
+          "academicDesc": "Research with citations & structure",
+          "financialDesc": "Statements, DCF & projections",
+          "dashboardDesc": "KPIs & analytics from your data",
+          "paper-lookup": "Paper Lookup",
+          "paper-lookupDesc": "Search 18 scholarly APIs (PubMed, arXiv, OpenAlex, Crossref…) for papers, citations, and open-access full text.",
+          "scientific-critical-thinking": "Critical Thinking",
+          "scientific-critical-thinkingDesc": "Appraise scientific claims and evidence quality — spot biases and confounders, apply GRADE and risk-of-bias frameworks.",
+          "scientific-visualization": "Scientific Visualization",
+          "scientific-visualizationDesc": "Truthful, accessible publication figures — multi-panel layouts, uncertainty displays, color/contrast audits, and journal export planning.",
+          "exploratory-data-analysis": "Exploratory Data Analysis",
+          "exploratory-data-analysisDesc": "Bounded, local profiling of supported scientific data files — structure, missingness and outlier audits, and an EDA report.",
+          "statistical-analysis": "Statistical Analysis",
+          "statistical-analysisDesc": "Guided statistical analysis — test selection, assumption checks, effect sizes, and APA-style reporting.",
+          "statistical-power": "Statistical Power",
+          "statistical-powerDesc": "Sample-size and power analysis — how many subjects you need, minimum detectable effects, and power curves.",
+          "experimental-design": "Experimental Design",
+          "experimental-designDesc": "Design rigorous studies before collecting data — randomization, blocking, controls, and factorial/DOE layouts.",
+          "hypothesis-generation": "Hypothesis Generation",
+          "hypothesis-generationDesc": "Turn observations into testable hypotheses with predictions, mechanisms, and experiments to test them.",
+          "scientific-brainstorming": "Scientific Brainstorming",
+          "scientific-brainstormingDesc": "Open-ended research ideation — explore interdisciplinary links, challenge assumptions, and surface research gaps.",
+          "tabs": {
+            "office": "Office Work",
+            "coding": "Code Development",
+            "research": "Scientific Research"
+          },
+          "coding": {
+            "brainstormingDesc": "Explore intent & requirements before building",
+            "debuggingDesc": "Find the root cause before proposing fixes",
+            "writingSkillsDesc": "Create, edit & verify reusable skills"
+          },
+          "scrollPrev": "Show previous skills",
+          "scrollNext": "Show more skills"
         }
       },
       "agentSelector": {
@@ -4628,7 +4699,9 @@
       "toasts": {
         "openFolderFailed": "Failed to open folder",
         "openStashFailed": "Failed to open stash window",
-        "openMergeFailed": "Failed to open merge window"
+        "openMergeFailed": "Failed to open merge window",
+        "folderChanged": "Switched to {name}",
+        "switchedToChatMode": "Switched to chat mode"
       }
     },
     "cloneDialog": {
@@ -15501,5 +15574,12 @@
       "took": "{seconds} s",
       "nothing": "Nothing was recognized."
     }
+  },
+  "ModelCatalog": {
+    "summary": "{count} models · updated {time}",
+    "neverUpdated": "never",
+    "loading": "Loading the model catalog…",
+    "noMatch": "No model in the catalog matches",
+    "refresh": "Refresh model catalog"
   }
 }

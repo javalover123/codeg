@@ -252,6 +252,11 @@
         "appliedToast": "壁纸已应用",
         "credit": "图片来源 wallhaven.cc · 仅 SFW 内容"
       }
+    },
+    "welcomePanel": {
+      "sectionTitle": "模式选择区域",
+      "sectionDescription": "新会话页面输入框上方显示的「代码开发 / 日常办公」快捷卡片区域。",
+      "showQuickActions": "在新会话页面显示"
     }
   },
   "SystemSettings": {
@@ -351,7 +356,21 @@
       "downloadFailed": "下载更新包失败，请稍后重试。",
       "installFailed": "安装更新失败，请关闭应用后重试。",
       "unknown": "更新失败，请稍后重试。"
-    }
+    },
+    "modelCatalogTitle": "模型目录",
+    "modelCatalogDescription": "为自定义模型 ID 自动补全上下文窗口、最大输出和思考等级的模型清单。从下方 URL 下载并缓存在本地。",
+    "modelCatalogUrlLabel": "目录地址",
+    "modelCatalogUrlHint": "指向 litellm 兼容的 model_prices_and_context_window.json；下载会走上方代理。",
+    "modelCatalogAutoUpdate": "自动更新",
+    "modelCatalogAutoUpdateHint": "每天在后台刷新一次。",
+    "modelCatalogRefresh": "立即刷新",
+    "modelCatalogRefreshing": "刷新中…",
+    "modelCatalogRefreshed": "模型目录已更新：{count} 个模型",
+    "modelCatalogRefreshFailed": "刷新失败：{message}",
+    "modelCatalogSaveFailed": "无法保存模型目录设置：{message}",
+    "modelCatalogRestoreDefault": "恢复默认",
+    "modelCatalogSummary": "共 {count} 个模型 · 更新于 {time}",
+    "modelCatalogSummaryNever": "共 {count} 个模型 · 使用内置快照"
   },
   "VersionControlSettings": {
     "loading": "加载中...",
@@ -3814,7 +3833,10 @@
         "mentionGroupAssistant": "助手",
         "mentionManageAssistants": "管理助手…",
         "promptSuggestionHint": "空格填入",
-        "writeWhileOffline": "可以先写，连上后再发"
+        "writeWhileOffline": "可以先写，连上后再发",
+        "promptSuggestion": "{suggestion}（按 Tab 填入）",
+        "usePromptSuggestion": "填入推荐回复",
+        "recommendedValue": "推荐：{value}"
       },
       "messageQueue": {
         "addToQueue": "加入队列",
@@ -3888,14 +3910,63 @@
             "morph3d": "创建一个带 GLB 模型和镜头运动的 3D Morph 演示文稿：\n\n[在此描述主题和 3D 视觉构想]",
             "academic": "用 Word 写一篇学术论文，要求如下：\n\n[在此描述研究主题、方法和主要发现]",
             "financial": "用 Excel 创建一个财务模型，要求如下：\n\n[在此描述财务报表、预测和分析]",
-            "dashboard": "用 Excel 创建一个数据仪表盘，要求如下：\n\n[在此描述数据来源、KPI 和图表]"
+            "dashboard": "用 Excel 创建一个数据仪表盘，要求如下：\n\n[在此描述数据来源、KPI 和图表]",
+            "scientific-brainstorming": "帮我进行科研头脑风暴：探索跨学科联系、挑战假设、发现有潜力的研究空白。我正在探索的方向：",
+            "hypothesis-generation": "帮我把这些观察转化为可检验的假设：给出明确预测、合理机制，并设计验证实验。我的观察：",
+            "experimental-design": "在采集数据前帮我设计严谨的实验：设计方案、随机化、对照，以及如何避免混杂。我想研究的问题：",
+            "statistical-power": "帮我确定所需样本量：为我的设计做功效分析（效应量、显著性水平、功效）。具体信息：",
+            "statistical-analysis": "帮我正确分析这份数据：选择合适的检验、检查假设、报告效应量并撰写结论。我的数据与问题：",
+            "exploratory-data-analysis": "对我的数据文件做探索性分析：概述其结构、质量与值得注意的模式，并建议后续步骤。文件是：",
+            "scientific-visualization": "帮我制作出版级图表：清晰布局、真实误差棒、色盲友好配色，以及期刊格式。我想展示的内容：",
+            "scientific-critical-thinking": "帮我批判性评估这项研究或主张：评估证据质量、识别偏倚与混杂，并权衡结论。内容如下：",
+            "paper-lookup": "帮我在学术数据库中查找相关论文与开放获取全文，并提供可复用的引用。我要找的是："
           },
           "notEnabled": {
             "title": "「{skill}」技能尚未对 {agent} 启用",
             "description": "前往驾驭工程 › 技能包 启用后即可在此使用。",
             "action": "去启用",
-            "showPlugin": "查看插件"
-          }
+            "showPlugin": "查看插件",
+            "hint": "技能未启用"
+          },
+          "excelDesc": "数据表、公式和图表",
+          "wordDesc": "报告、信函和备忘录",
+          "pptDesc": "专业设计的幻灯片",
+          "pitchDeckDesc": "含关键指标的路演 PPT",
+          "morphDesc": "电影级幻灯片转场",
+          "morph3dDesc": "3D 模型与镜头运动",
+          "academicDesc": "含引用与结构的研究论文",
+          "financialDesc": "报表、DCF 与预测",
+          "dashboardDesc": "从数据生成 KPI 与分析",
+          "paper-lookup": "论文检索",
+          "paper-lookupDesc": "检索 18 个学术 API（PubMed、arXiv、OpenAlex、Crossref…）查找论文、引用与开放获取全文。",
+          "scientific-critical-thinking": "批判性思维",
+          "scientific-critical-thinkingDesc": "评估科学主张与证据质量：识别偏倚与混杂，运用 GRADE 与偏倚风险框架。",
+          "scientific-visualization": "科学可视化",
+          "scientific-visualizationDesc": "真实、无障碍的出版级图表：多面板布局、不确定性呈现、配色与对比度审查及期刊导出规划。",
+          "exploratory-data-analysis": "探索性数据分析",
+          "exploratory-data-analysisDesc": "对受支持的科学数据文件做本地、有边界的探索：结构概览、缺失与离群审计，并输出 EDA 报告。",
+          "statistical-analysis": "统计分析",
+          "statistical-analysisDesc": "引导式统计分析：检验选择、假设检查、效应量与 APA 格式报告。",
+          "statistical-power": "统计功效",
+          "statistical-powerDesc": "样本量与统计功效分析：所需样本数、最小可检测效应与功效曲线。",
+          "experimental-design": "实验设计",
+          "experimental-designDesc": "在采集数据前设计严谨研究：随机化、区组、对照与析因/DOE 布局。",
+          "hypothesis-generation": "假设生成",
+          "hypothesis-generationDesc": "将观察转化为可检验的假设，给出预测、机制并设计验证实验。",
+          "scientific-brainstorming": "科学头脑风暴",
+          "scientific-brainstormingDesc": "开放式科研构思：探索跨学科联系、挑战假设、发现研究空白。",
+          "tabs": {
+            "office": "日常办公",
+            "coding": "代码开发",
+            "research": "科学研究"
+          },
+          "coding": {
+            "brainstormingDesc": "动手前先梳理意图与需求",
+            "debuggingDesc": "先定位根因再提出修复",
+            "writingSkillsDesc": "创建、编辑并验证可复用技能"
+          },
+          "scrollPrev": "显示上一组技能",
+          "scrollNext": "显示下一组技能"
         }
       },
       "agentSelector": {
@@ -4628,7 +4699,9 @@
       "toasts": {
         "openFolderFailed": "打开文件夹失败",
         "openStashFailed": "打开贮藏窗口失败",
-        "openMergeFailed": "打开合并窗口失败"
+        "openMergeFailed": "打开合并窗口失败",
+        "folderChanged": "已切换到 {name}",
+        "switchedToChatMode": "已切换到聊天模式"
       }
     },
     "cloneDialog": {
@@ -15501,5 +15574,12 @@
       "took": "{seconds} 秒",
       "nothing": "没有识别出内容。"
     }
+  },
+  "ModelCatalog": {
+    "summary": "共 {count} 个模型 · 更新于 {time}",
+    "neverUpdated": "未更新",
+    "loading": "正在加载模型目录…",
+    "noMatch": "模型目录中无此模型",
+    "refresh": "刷新模型目录"
   }
 }

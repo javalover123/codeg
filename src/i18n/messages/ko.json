@@ -252,6 +252,11 @@
         "appliedToast": "배경화면이 적용되었습니다",
         "credit": "이미지 제공 wallhaven.cc · SFW만 표시"
       }
+    },
+    "welcomePanel": {
+      "sectionTitle": "모드 선택 영역",
+      "sectionDescription": "새 대화 페이지에서 입력창 위에 표시되는 '코드 개발 / 일상 업무' 바로가기 카드입니다.",
+      "showQuickActions": "새 대화 페이지에 표시"
     }
   },
   "SystemSettings": {
@@ -351,7 +356,21 @@
       "downloadFailed": "업데이트 패키지 다운로드에 실패했습니다. 잠시 후 다시 시도하세요.",
       "installFailed": "업데이트 설치에 실패했습니다. 앱을 종료한 뒤 다시 시도하세요.",
       "unknown": "업데이트에 실패했습니다. 잠시 후 다시 시도하세요."
-    }
+    },
+    "modelCatalogTitle": "모델 카탈로그",
+    "modelCatalogDescription": "사용자 지정 모델 ID의 컨텍스트 창, 최대 출력, 추론 수준을 자동으로 채우는 모델 목록입니다. 아래 URL에서 내려받아 로컬에 캐시합니다.",
+    "modelCatalogUrlLabel": "카탈로그 URL",
+    "modelCatalogUrlHint": "litellm 호환 model_prices_and_context_window.json을 지정하세요. 다운로드는 위의 프록시를 사용합니다.",
+    "modelCatalogAutoUpdate": "자동 업데이트",
+    "modelCatalogAutoUpdateHint": "백그라운드에서 하루에 한 번 새로 고칩니다.",
+    "modelCatalogRefresh": "지금 새로 고침",
+    "modelCatalogRefreshing": "새로 고치는 중…",
+    "modelCatalogRefreshed": "모델 카탈로그가 업데이트되었습니다: 모델 {count}개",
+    "modelCatalogRefreshFailed": "새로 고침 실패: {message}",
+    "modelCatalogSaveFailed": "모델 카탈로그 설정을 저장할 수 없습니다: {message}",
+    "modelCatalogRestoreDefault": "기본값 복원",
+    "modelCatalogSummary": "모델 {count}개 · {time} 업데이트",
+    "modelCatalogSummaryNever": "모델 {count}개 · 내장 스냅샷"
   },
   "VersionControlSettings": {
     "loading": "로딩 중...",
@@ -3814,7 +3833,10 @@
         "mentionGroupAssistant": "어시스턴트",
         "mentionManageAssistants": "어시스턴트 관리…",
         "promptSuggestionHint": "스페이스로 입력",
-        "writeWhileOffline": "먼저 작성하고 연결되면 보내세요"
+        "writeWhileOffline": "먼저 작성하고 연결되면 보내세요",
+        "promptSuggestion": "{suggestion} (Tab 키로 입력)",
+        "usePromptSuggestion": "추천 답장 입력",
+        "recommendedValue": "권장: {value}"
       },
       "messageQueue": {
         "addToQueue": "대기열에 추가",
@@ -3888,14 +3910,63 @@
             "morph3d": "GLB 모델과 카메라 무빙이 있는 3D Morph 프레젠테이션을 만들어 주세요:\n\n[주제와 3D 비주얼 콘셉트를 여기에 설명]",
             "academic": "다음 요구 사항으로 Word 학술 논문을 작성해 주세요:\n\n[연구 주제, 방법론, 주요 결과를 여기에 설명]",
             "financial": "다음 요구 사항으로 Excel 재무 모델을 만들어 주세요:\n\n[재무제표, 예측, 분석을 여기에 설명]",
-            "dashboard": "다음 요구 사항으로 Excel 데이터 대시보드를 만들어 주세요:\n\n[데이터 소스, KPI, 차트를 여기에 설명]"
+            "dashboard": "다음 요구 사항으로 Excel 데이터 대시보드를 만들어 주세요:\n\n[데이터 소스, KPI, 차트를 여기에 설명]",
+            "scientific-brainstorming": "연구 방향을 브레인스토밍해 주세요. 학제 간 연결을 탐색하고 가정을 검토하며 유망한 공백을 찾습니다. 탐색 중인 분야: ",
+            "hypothesis-generation": "이 관찰을 검증 가능한 가설로 바꿔 주세요. 명확한 예측, 그럴듯한 메커니즘, 검증 실험을 제시합니다. 내 관찰: ",
+            "experimental-design": "데이터 수집 전에 엄밀한 실험을 설계해 주세요. 설계, 무작위화, 대조, 교란 회피 방법을 포함합니다. 연구하려는 것: ",
+            "statistical-power": "필요한 표본 크기를 정해 주세요. 내 설계에 대해 검정력 분석(효과크기, 유의수준, 검정력)을 진행합니다. 세부 정보: ",
+            "statistical-analysis": "이 데이터를 제대로 분석해 주세요. 올바른 검정 선택, 가정 점검, 효과크기 보고, 결과 서술을 합니다. 내 데이터와 질문: ",
+            "exploratory-data-analysis": "내 데이터 파일을 탐색적으로 분석해 주세요. 구조, 품질, 주목할 패턴을 요약하고 다음 단계를 제안합니다. 파일: ",
+            "scientific-visualization": "출판 수준의 그림을 만들어 주세요. 명확한 배치, 정직한 오차 막대, 색각 이상을 고려한 팔레트, 저널 서식을 사용합니다. 보여주려는 것: ",
+            "scientific-critical-thinking": "이 연구나 주장을 비판적으로 평가해 주세요. 근거의 질을 평가하고 편향과 교란을 찾아 결론을 따져봅니다. 대상: ",
+            "paper-lookup": "학술 데이터베이스에서 관련 논문과 오픈액세스 전문을 찾고 재사용할 수 있는 인용도 제시해 주세요. 찾는 것: "
           },
           "notEnabled": {
             "title": "‘{skill}’ 스킬이 아직 {agent}에서 활성화되지 않았습니다",
             "description": "하네스 엔지니어링 › 스킬 팩에서 활성화하면 여기서 사용할 수 있습니다.",
             "action": "활성화하기",
-            "showPlugin": "플러그인 보기"
-          }
+            "showPlugin": "플러그인 보기",
+            "hint": "스킬이 비활성화됨"
+          },
+          "excelDesc": "데이터 표, 수식, 차트",
+          "wordDesc": "보고서, 편지, 메모",
+          "pptDesc": "전문 디자인 슬라이드",
+          "pitchDeckDesc": "핵심 지표가 담긴 투자 자료",
+          "morphDesc": "영화 같은 슬라이드 전환",
+          "morph3dDesc": "3D 모델과 카메라 무빙",
+          "academicDesc": "인용과 구조를 갖춘 연구 논문",
+          "financialDesc": "재무제표, DCF, 예측",
+          "dashboardDesc": "데이터로 KPI와 분석 생성",
+          "paper-lookup": "논문 검색",
+          "paper-lookupDesc": "18개 학술 API(PubMed, arXiv, OpenAlex, Crossref…)에서 논문·인용·오픈액세스 전문을 검색합니다.",
+          "scientific-critical-thinking": "비판적 사고",
+          "scientific-critical-thinkingDesc": "과학적 주장과 근거의 질을 평가 — 편향·교란을 찾고 GRADE 및 비뚤림 위험 프레임워크를 적용.",
+          "scientific-visualization": "과학적 시각화",
+          "scientific-visualizationDesc": "정확하고 접근성 높은 출판용 그림 — 다중 패널 배치, 불확실성 표시, 색상·대비 점검, 저널 내보내기 계획.",
+          "exploratory-data-analysis": "탐색적 데이터 분석",
+          "exploratory-data-analysisDesc": "지원되는 과학 데이터 파일을 로컬에서 범위를 한정해 탐색합니다 — 구조 파악, 결측·이상치 점검, EDA 보고서.",
+          "statistical-analysis": "통계 분석",
+          "statistical-analysisDesc": "안내형 통계 분석 — 검정 선택, 가정 점검, 효과크기, APA 형식 보고.",
+          "statistical-power": "통계적 검정력",
+          "statistical-powerDesc": "표본 크기와 검정력 분석 — 필요한 대상 수, 최소 검출 가능 효과, 검정력 곡선.",
+          "experimental-design": "실험 설계",
+          "experimental-designDesc": "데이터 수집 전에 엄밀한 연구를 설계 — 무작위화, 블록화, 대조, 요인/DOE 배치.",
+          "hypothesis-generation": "가설 생성",
+          "hypothesis-generationDesc": "관찰을 검증 가능한 가설로 전환하고 예측·메커니즘·검증 실험을 제시합니다.",
+          "scientific-brainstorming": "과학적 브레인스토밍",
+          "scientific-brainstormingDesc": "열린 연구 아이디어 발상 — 학제 간 연결을 탐색하고 가정을 검토하며 연구 공백을 찾습니다.",
+          "tabs": {
+            "office": "일상 업무",
+            "coding": "코드 개발",
+            "research": "과학 연구"
+          },
+          "coding": {
+            "brainstormingDesc": "구현 전 의도와 요구사항 탐색",
+            "debuggingDesc": "수정 제안 전에 근본 원인 파악",
+            "writingSkillsDesc": "재사용 가능한 스킬 생성·편집·검증"
+          },
+          "scrollPrev": "이전 스킬 표시",
+          "scrollNext": "다음 스킬 표시"
         }
       },
       "agentSelector": {
@@ -4628,7 +4699,9 @@
       "toasts": {
         "openFolderFailed": "Failed to open folder",
         "openStashFailed": "Failed to open stash window",
-        "openMergeFailed": "Failed to open merge window"
+        "openMergeFailed": "Failed to open merge window",
+        "folderChanged": "Switched to {name}",
+        "switchedToChatMode": "채팅 모드로 전환했습니다"
       }
     },
     "cloneDialog": {
@@ -15501,5 +15574,12 @@
       "took": "{seconds}초",
       "nothing": "인식된 내용이 없습니다."
     }
+  },
+  "ModelCatalog": {
+    "summary": "모델 {count}개 · {time} 업데이트",
+    "neverUpdated": "업데이트 없음",
+    "loading": "모델 카탈로그를 불러오는 중…",
+    "noMatch": "모델 카탈로그에 일치하는 모델이 없습니다",
+    "refresh": "모델 카탈로그 새로 고침"
   }
 }

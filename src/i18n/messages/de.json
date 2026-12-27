@@ -252,6 +252,11 @@
         "appliedToast": "Hintergrund angewendet",
         "credit": "Bilder von wallhaven.cc · nur SFW"
       }
+    },
+    "welcomePanel": {
+      "sectionTitle": "Modusauswahlbereich",
+      "sectionDescription": "Die Shortcut-Karten „Code-Entwicklung / Büroarbeit“ über dem Eingabefeld auf der Seite für eine neue Konversation.",
+      "showQuickActions": "Auf der Seite für neue Konversationen anzeigen"
     }
   },
   "SystemSettings": {
@@ -351,7 +356,21 @@
       "downloadFailed": "Das Update-Paket konnte nicht heruntergeladen werden. Bitte später erneut versuchen.",
       "installFailed": "Das Update konnte nicht installiert werden. Bitte App schließen und erneut versuchen.",
       "unknown": "Update fehlgeschlagen. Bitte später erneut versuchen."
-    }
+    },
+    "modelCatalogTitle": "Modellkatalog",
+    "modelCatalogDescription": "Die Modellliste, die Kontextfenster, maximale Ausgabe und Denkstufen für benutzerdefinierte Modell-IDs ausfüllt. Wird von der URL unten geladen und lokal zwischengespeichert.",
+    "modelCatalogUrlLabel": "Katalog-URL",
+    "modelCatalogUrlHint": "Eine litellm-kompatible model_prices_and_context_window.json. Der Download nutzt den Proxy oben.",
+    "modelCatalogAutoUpdate": "Automatisch aktualisieren",
+    "modelCatalogAutoUpdateHint": "Aktualisiert einmal täglich im Hintergrund.",
+    "modelCatalogRefresh": "Jetzt aktualisieren",
+    "modelCatalogRefreshing": "Aktualisiere…",
+    "modelCatalogRefreshed": "Modellkatalog aktualisiert: {count} Modelle",
+    "modelCatalogRefreshFailed": "Aktualisierung fehlgeschlagen: {message}",
+    "modelCatalogSaveFailed": "Einstellungen des Modellkatalogs konnten nicht gespeichert werden: {message}",
+    "modelCatalogRestoreDefault": "Standard wiederherstellen",
+    "modelCatalogSummary": "{count} Modelle · aktualisiert {time}",
+    "modelCatalogSummaryNever": "{count} Modelle · mitgelieferter Stand"
   },
   "VersionControlSettings": {
     "loading": "Laden...",
@@ -3814,7 +3833,10 @@
         "mentionGroupAssistant": "Assistenten",
         "mentionManageAssistants": "Assistenten verwalten…",
         "promptSuggestionHint": "Leertaste zum Übernehmen",
-        "writeWhileOffline": "Jetzt schreiben, nach dem Verbinden senden"
+        "writeWhileOffline": "Jetzt schreiben, nach dem Verbinden senden",
+        "promptSuggestion": "{suggestion} (Tab zum Übernehmen)",
+        "usePromptSuggestion": "Vorgeschlagene Antwort übernehmen",
+        "recommendedValue": "Empfohlen: {value}"
       },
       "messageQueue": {
         "addToQueue": "Zur Warteschlange",
@@ -3888,14 +3910,63 @@
             "morph3d": "Erstelle eine 3D-Morph-Präsentation mit GLB-Modellen und Kamerafahrten:\n\n[beschreibe hier dein Thema und das visuelle 3D-Konzept]",
             "academic": "Schreibe eine wissenschaftliche Arbeit in Word mit den folgenden Anforderungen:\n\n[beschreibe hier dein Forschungsthema, die Methodik und die wichtigsten Ergebnisse]",
             "financial": "Erstelle ein Finanzmodell in Excel mit den folgenden Anforderungen:\n\n[beschreibe hier deine Finanzabschlüsse, Prognosen und Analysen]",
-            "dashboard": "Erstelle ein Daten-Dashboard in Excel mit den folgenden Anforderungen:\n\n[beschreibe hier deine Datenquelle, KPIs und Diagramme]"
+            "dashboard": "Erstelle ein Daten-Dashboard in Excel mit den folgenden Anforderungen:\n\n[beschreibe hier deine Datenquelle, KPIs und Diagramme]",
+            "scientific-brainstorming": "Hilf mir beim Brainstorming von Forschungsrichtungen — erkunde interdisziplinäre Verbindungen, hinterfrage Annahmen und finde vielversprechende Lücken. Mein Themenbereich: ",
+            "hypothesis-generation": "Hilf mir, diese Beobachtungen in prüfbare Hypothesen zu überführen — mit klaren Vorhersagen, plausiblen Mechanismen und Experimenten. Meine Beobachtungen: ",
+            "experimental-design": "Hilf mir, vor der Datenerhebung ein rigoroses Experiment zu planen — Design, Randomisierung, Kontrollen und wie man Confounding vermeidet. Was ich untersuchen möchte: ",
+            "statistical-power": "Hilf mir, die benötigte Stichprobengröße zu bestimmen — führe mich durch eine Poweranalyse (Effektstärke, Alpha, Power) für mein Design. Details: ",
+            "statistical-analysis": "Hilf mir, diese Daten korrekt zu analysieren — den richtigen Test wählen, Annahmen prüfen, Effektstärken berichten und alles aufschreiben. Meine Daten und Frage: ",
+            "exploratory-data-analysis": "Führe eine explorative Analyse meiner Datendatei durch — fasse Struktur, Qualität und auffällige Muster zusammen und schlage nächste Schritte vor. Die Datei ist: ",
+            "scientific-visualization": "Hilf mir, eine publikationsreife Abbildung zu erstellen — klares Layout, ehrliche Fehlerbalken, eine farbenblindensichere Palette und Journal-Formatierung. Was ich zeigen möchte: ",
+            "scientific-critical-thinking": "Hilf mir, diese Studie oder Behauptung kritisch zu bewerten — beurteile die Evidenzqualität, erkenne Verzerrungen und Confounder und wäge die Schlussfolgerungen ab. Hier ist sie: ",
+            "paper-lookup": "Hilf mir, relevante Artikel und Open-Access-Volltexte in wissenschaftlichen Datenbanken zu finden, mit wiederverwendbaren Zitaten. Ich suche: "
           },
           "notEnabled": {
             "title": "Skill „{skill}“ ist für {agent} noch nicht aktiviert",
             "description": "Aktiviere ihn unter Harness Engineering › Skill-Pakete, um ihn hier zu nutzen.",
             "action": "Aktivieren",
-            "showPlugin": "Plugin zeigen"
-          }
+            "showPlugin": "Plugin zeigen",
+            "hint": "Skill nicht aktiviert"
+          },
+          "excelDesc": "Datentabellen, Formeln & Diagramme",
+          "wordDesc": "Berichte, Briefe & Memos",
+          "pptDesc": "Folien mit professionellem Design",
+          "pitchDeckDesc": "Investoren-Deck mit Kennzahlen",
+          "morphDesc": "Filmreife Folienübergänge",
+          "morph3dDesc": "3D-Modelle mit Kamerafahrten",
+          "academicDesc": "Forschung mit Zitaten & Struktur",
+          "financialDesc": "Abschlüsse, DCF & Prognosen",
+          "dashboardDesc": "KPIs & Analysen aus deinen Daten",
+          "paper-lookup": "Publikationssuche",
+          "paper-lookupDesc": "18 wissenschaftliche APIs (PubMed, arXiv, OpenAlex, Crossref…) nach Artikeln, Zitationen und Open-Access-Volltext durchsuchen.",
+          "scientific-critical-thinking": "Kritisches Denken",
+          "scientific-critical-thinkingDesc": "Wissenschaftliche Aussagen und Evidenzqualität beurteilen — Verzerrungen und Confounder erkennen, GRADE anwenden.",
+          "scientific-visualization": "Wissenschaftliche Visualisierung",
+          "scientific-visualizationDesc": "Wahrheitsgetreue, barrierearme Publikationsabbildungen — Mehrfeld-Layouts, Unsicherheitsdarstellung, Farb- und Kontrastprüfung sowie Exportplanung für Journale.",
+          "exploratory-data-analysis": "Explorative Datenanalyse",
+          "exploratory-data-analysisDesc": "Begrenzte, lokale Exploration unterstützter wissenschaftlicher Datendateien — Struktur, Prüfung fehlender Werte und Ausreißer sowie ein EDA-Bericht.",
+          "statistical-analysis": "Statistische Analyse",
+          "statistical-analysisDesc": "Geführte statistische Analyse — Testauswahl, Annahmenprüfung, Effektstärken und Bericht im APA-Stil.",
+          "statistical-power": "Teststärke",
+          "statistical-powerDesc": "Stichprobengröße und Teststärke — benötigte Fallzahl, minimal nachweisbare Effekte und Powerkurven.",
+          "experimental-design": "Versuchsplanung",
+          "experimental-designDesc": "Rigorose Studien vor der Datenerhebung planen — Randomisierung, Blockbildung, Kontrollen und faktorielle/DOE-Designs.",
+          "hypothesis-generation": "Hypothesengenerierung",
+          "hypothesis-generationDesc": "Beobachtungen in prüfbare Hypothesen mit Vorhersagen, Mechanismen und Experimenten überführen.",
+          "scientific-brainstorming": "Wissenschaftliches Brainstorming",
+          "scientific-brainstormingDesc": "Offene Forschungsideen — interdisziplinäre Verbindungen erkunden, Annahmen hinterfragen, Forschungslücken finden.",
+          "tabs": {
+            "office": "Büroarbeit",
+            "coding": "Code-Entwicklung",
+            "research": "Forschung"
+          },
+          "coding": {
+            "brainstormingDesc": "Absicht & Anforderungen vor dem Bauen klären",
+            "debuggingDesc": "Erst die Ursache finden, dann Fixes vorschlagen",
+            "writingSkillsDesc": "Wiederverwendbare Skills erstellen, bearbeiten & prüfen"
+          },
+          "scrollPrev": "Vorherige Skills anzeigen",
+          "scrollNext": "Weitere Skills anzeigen"
         }
       },
       "agentSelector": {
@@ -4628,7 +4699,9 @@
       "toasts": {
         "openFolderFailed": "Failed to open folder",
         "openStashFailed": "Failed to open stash window",
-        "openMergeFailed": "Failed to open merge window"
+        "openMergeFailed": "Failed to open merge window",
+        "folderChanged": "Switched to {name}",
+        "switchedToChatMode": "In den Chat-Modus gewechselt"
       }
     },
     "cloneDialog": {
@@ -15501,5 +15574,12 @@
       "took": "{seconds} s",
       "nothing": "Es wurde nichts erkannt."
     }
+  },
+  "ModelCatalog": {
+    "summary": "{count} Modelle · aktualisiert {time}",
+    "neverUpdated": "nie aktualisiert",
+    "loading": "Modellkatalog wird geladen…",
+    "noMatch": "Kein Modell im Katalog passt",
+    "refresh": "Modellkatalog aktualisieren"
   }
 }
